@@ -35,3 +35,13 @@ node_modules/
 # OS
 .DS_Store
 Thumbs.db
+
+# Go
+localcloud
+LocalCloud
+*.exe
+go.sum.bak
+
+# React
+web/node_modules/
+web/dist/
