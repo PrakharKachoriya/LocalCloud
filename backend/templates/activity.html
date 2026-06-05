@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Activity Log{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">Activity Log</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{ filter: '', serviceFilter: '' }">
+
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">Activity Log</h1>
+      <p class="text-sm text-slate-500 mt-0.5">All API calls and resource events</p>
+    </div>
+    <div class="flex items-center gap-3">
+      <div class="text-xs text-slate-400 bg-white border border-slate-200 px-3 py-1.5 rounded-lg">
+        {{ logs|length }} events
+      </div>
+    </div>
+  </div>
+
+  <!-- Filter -->
+  <div class="card px-4 py-3 flex items-center gap-3 mb-4">
+    <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+    </svg>
+    <input type="text" placeholder="Filter by action or resource..." x-model="filter"
+           class="flex-1 text-sm bg-transparent outline-none text-slate-700 placeholder-slate-400"/>
+    <select x-model="serviceFilter" class="text-sm text-slate-600 bg-transparent outline-none cursor-pointer">
+      <option value="">All services</option>
+      <option value="EC2">EC2</option>
+      <option value="S3">S3</option>
+      <option value="VPC">VPC</option>
+    </select>
+  </div>
+
+  <!-- Log table -->
+  <div class="card overflow-hidden">
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-200">
+        <tr>
+          <th class="th">Time</th>
+          <th class="th">Service</th>
+          <th class="th">Action</th>
+          <th class="th">Resource</th>
+          <th class="th">Status</th>
+          <th class="th">Message</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in logs %}
+        <tr class="table-row"
+            x-show="
+              (!serviceFilter || '{{ log.service }}' === serviceFilter) &&
+              (!filter || '{{ log.action }}'.toLowerCase().includes(filter.toLowerCase()) ||
+               '{{ log.resource_name or "" }}'.toLowerCase().includes(filter.toLowerCase()))
+            ">
+          <td class="td font-mono text-xs text-slate-400">{{ log.created_at.strftime('%m/%d %H:%M:%S') }}</td>
+          <td class="td">
+            <span class="badge text-xs
+              {% if log.service == 'EC2' %}bg-orange-100 text-orange-700
+              {% elif log.service == 'S3' %}bg-sky-100 text-sky-700
+              {% elif log.service == 'VPC' %}bg-violet-100 text-violet-700
+              {% else %}bg-slate-100 text-slate-600{% endif %}">
+              {{ log.service }}
+            </span>
+          </td>
+          <td class="td text-sm font-medium text-slate-700">{{ log.action }}</td>
+          <td class="td">
+            <div class="text-sm text-slate-600">{{ log.resource_name or '—' }}</div>
+            <div class="text-xs font-mono text-slate-400">{{ log.resource_id or '' }}</div>
+          </td>
+          <td class="td">
+            <span class="badge text-xs
+              {% if log.status == 'success' %}bg-emerald-100 text-emerald-700
+              {% else %}bg-red-100 text-red-600{% endif %}">
+              {{ log.status }}
+            </span>
+          </td>
+          <td class="td text-xs text-slate-500 max-w-xs truncate">{{ log.message or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6" class="px-6 py-12 text-center text-sm text-slate-400">
+            No activity yet. Launch an instance or create a bucket to see events here.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+</div>
+{% endblock %}

@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% block title %}{{ fn.name }} — Lambda{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/lambda" class="hover:text-slate-700">Lambda</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ fn.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="detailApp('{{ fn.id }}')" class="space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <h1 class="text-2xl font-bold text-slate-800">{{ fn.name }}</h1>
+      <span class="badge bg-slate-100 text-slate-600 font-mono text-xs">
+        {% if fn.runtime == 'python3.11' or fn.runtime == 'python3.9' %}🐍{% elif fn.runtime == 'nodejs18' %}💚{% else %}🖥️{% endif %}
+        {{ fn.runtime }}
+      </span>
+      {% if fn.status == 'active' %}
+      <span class="badge bg-emerald-50 text-emerald-700">active</span>
+      {% endif %}
+    </div>
+    <button class="btn-primary" @click="startInvoke()">
+      <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+      </svg>
+      Invoke
+    </button>
+  </div>
+
+  <!-- Info grid -->
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;">
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Runtime</div>
+      <div class="font-semibold text-slate-800">{{ fn.runtime }}</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Timeout</div>
+      <div class="font-semibold text-slate-800">{{ fn.timeout }}s</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Memory</div>
+      <div class="font-semibold text-slate-800">{{ fn.memory_mb }} MB</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Invocations</div>
+      <div class="font-semibold text-slate-800">{{ fn.invocation_count }}</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Created</div>
+      <div class="font-semibold text-slate-800 text-sm">{{ fn.created_at.strftime('%Y-%m-%d') }}</div>
+    </div>
+  </div>
+
+  <!-- Live Invoke Panel -->
+  <div class="card p-5" x-show="invokeOpen" x-cloak x-transition>
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-semibold text-slate-800">Live Invocation</h3>
+      <div class="flex items-center gap-2">
+        <span x-show="invokeRunning" class="text-xs text-sky-600 pulse">Running container...</span>
+        <span x-show="!invokeRunning && invokeStatus" class="badge text-xs"
+              :class="invokeStatus==='success' ? 'bg-emerald-50 text-emerald-700' : invokeStatus==='timeout' ? 'bg-yellow-50 text-yellow-700' : 'bg-red-50 text-red-700'"
+              x-text="invokeStatus"></span>
+        <span x-show="invokeDuration" class="text-xs text-slate-400" x-text="invokeDuration + 'ms'"></span>
+        <button @click="invokeOpen=false" class="text-slate-400 hover:text-slate-600">&times;</button>
+      </div>
+    </div>
+    <div x-show="invokeRunning" style="display:flex;align-items:center;gap:8px;padding:12px;background:#f8fafc;border-radius:8px;">
+      <div style="width:12px;height:12px;border-radius:50%;background:#f97316;" class="pulse"></div>
+      <span class="text-sm text-slate-500">Spinning up container and executing...</span>
+    </div>
+    <pre x-show="invokeLogs" x-text="invokeLogs"
+         style="background:#1e293b;color:#e2e8f0;padding:12px;border-radius:8px;font-size:12px;white-space:pre-wrap;max-height:300px;overflow-y:auto;margin-top:8px;"></pre>
+  </div>
+
+  <!-- Code Editor -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="font-semibold text-slate-800">Function Code</h3>
+      <div class="flex items-center gap-2">
+        <span x-show="codeSaved" x-transition class="text-xs text-emerald-600 font-medium">Saved!</span>
+        <button class="btn-primary text-sm py-1.5 px-3" @click="saveCode()" :disabled="codeSaving">
+          <span x-show="!codeSaving">Save Code</span>
+          <span x-show="codeSaving">Saving...</span>
+        </button>
+      </div>
+    </div>
+    <div class="p-4">
+      <textarea id="codeEditor" x-model="code" rows="16"
+                style="width:100%;background:#1e293b;color:#e2e8f0;font-family:monospace;font-size:13px;padding:12px;border-radius:8px;border:1px solid #334155;resize:vertical;outline:none;box-sizing:border-box;line-height:1.5;">{{ fn.code }}</textarea>
+    </div>
+  </div>
+
+  <!-- Environment Variables -->
+  {% if fn.env_vars %}
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100">
+      <h3 class="font-semibold text-slate-800">Environment Variables</h3>
+    </div>
+    <div class="p-4">
+      <table class="w-full">
+        <thead>
+          <tr>
+            <th class="th">Key</th>
+            <th class="th">Value</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for k, v in fn.env_vars.items() %}
+          <tr class="table-row">
+            <td class="td font-mono text-sm text-slate-700">{{ k }}</td>
+            <td class="td font-mono text-sm text-slate-500">{{ v }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Invocations history -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="font-semibold text-slate-800">Recent Invocations</h3>
+      <span class="text-xs text-slate-400">Last 20</span>
+    </div>
+    <div id="invocationsContainer">
+      {% if invocations %}
+      <table class="w-full">
+        <thead class="bg-slate-50 border-b border-slate-100">
+          <tr>
+            <th class="th">Status</th>
+            <th class="th">Duration</th>
+            <th class="th">Exit Code</th>
+            <th class="th">Invoked At</th>
+            <th class="th">Logs</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for inv in invocations %}
+          <tr class="table-row" x-data="{showLogs: false}">
+            <td class="td">
+              {% if inv.status == 'success' %}
+              <span class="badge bg-emerald-50 text-emerald-700">success</span>
+              {% elif inv.status == 'error' %}
+              <span class="badge bg-red-50 text-red-700">error</span>
+              {% elif inv.status == 'timeout' %}
+              <span class="badge bg-yellow-50 text-yellow-700">timeout</span>
+              {% else %}
+              <span class="badge bg-sky-50 text-sky-700">{{ inv.status }}</span>
+              {% endif %}
+            </td>
+            <td class="td font-mono text-sm">{{ inv.duration_ms }}ms</td>
+            <td class="td font-mono text-sm text-slate-500">{{ inv.exit_code if inv.exit_code is not none else '—' }}</td>
+            <td class="td text-sm text-slate-500">{{ inv.invoked_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+            <td class="td">
+              {% if inv.logs %}
+              <button class="text-xs text-orange-600 hover:text-orange-700 font-medium" @click="showLogs=!showLogs">
+                <span x-text="showLogs ? 'Hide logs' : 'View logs'"></span>
+              </button>
+              <div x-show="showLogs" x-cloak class="mt-2">
+                <pre style="background:#1e293b;color:#e2e8f0;padding:10px;border-radius:6px;font-size:11px;white-space:pre-wrap;max-height:200px;overflow-y:auto;">{{ inv.logs }}</pre>
+              </div>
+              {% else %}
+              <span class="text-xs text-slate-400">no output</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="p-8 text-center text-slate-400 text-sm">No invocations yet. Hit Invoke to run the function.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Concept card -->
+  <div class="card p-4 bg-amber-50 border-amber-200 flex items-start gap-3">
+    <svg class="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+    </svg>
+    <div class="text-sm text-amber-800">
+      <strong>Cold starts:</strong> Each invocation here is a cold start — Docker must pull the image (first time) and start a fresh container.
+      In AWS, Lambda keeps warm containers for ~15 min after the last invocation to reduce latency. You can observe the cold vs warm difference
+      by invoking twice in quick succession in real AWS.
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function detailApp(fnId) {
+  return {
+    fnId,
+    code: document.getElementById('codeEditor')?.value || '',
+    codeSaving: false,
+    codeSaved: false,
+    invokeOpen: false,
+    invokeRunning: false,
+    invokeStatus: '',
+    invokeLogs: '',
+    invokeDuration: 0,
+    _pollTimer: null,
+
+    async saveCode() {
+      this.codeSaving = true;
+      try {
+        await apiCall('PUT', `/lambda/api/functions/${this.fnId}/code`, { code: this.code });
+        this.codeSaved = true;
+        showToast('Code saved!');
+        setTimeout(() => { this.codeSaved = false; }, 2000);
+      } catch(e) {
+        showToast(e.message, 'error');
+      } finally {
+        this.codeSaving = false;
+      }
+    },
+
+    async startInvoke() {
+      this.invokeOpen = true;
+      this.invokeRunning = true;
+      this.invokeStatus = '';
+      this.invokeLogs = '';
+      this.invokeDuration = 0;
+      try {
+        const resp = await apiCall('POST', `/lambda/api/functions/${this.fnId}/invoke`, {});
+        this._pollInvocation(resp.invocation_id);
+      } catch(e) {
+        this.invokeRunning = false;
+        this.invokeStatus = 'error';
+        this.invokeLogs = e.message;
+      }
+    },
+
+    _pollInvocation(invId) {
+      clearTimeout(this._pollTimer);
+      this._pollTimer = setTimeout(async () => {
+        try {
+          const inv = await apiCall('GET', `/lambda/api/invocations/${invId}`);
+          if (inv.status === 'running') {
+            this._pollInvocation(invId);
+          } else {
+            this.invokeRunning = false;
+            this.invokeStatus = inv.status;
+            this.invokeLogs = inv.logs || '(no output)';
+            this.invokeDuration = inv.duration_ms;
+            if (inv.status === 'success') showToast('Invocation succeeded!');
+            else showToast('Invocation ' + inv.status, 'error');
+            // Refresh invocations table
+            this._refreshInvocations();
+          }
+        } catch(e) {
+          this.invokeRunning = false;
+          this.invokeStatus = 'error';
+          this.invokeLogs = e.message;
+        }
+      }, 800);
+    },
+
+    async _refreshInvocations() {
+      try {
+        const invs = await apiCall('GET', `/lambda/api/functions/${this.fnId}/invocations`);
+        const container = document.getElementById('invocationsContainer');
+        if (!container || !invs.length) return;
+        // Simple reload
+        window.location.reload();
+      } catch(e) {}
+    },
+  };
+}
+</script>
+{% endblock %}

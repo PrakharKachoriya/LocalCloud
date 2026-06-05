@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}EventBridge{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">EventBridge</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showCreate: false, busName: '',
+  async create() {
+    try { await apiCall('POST', '/eventbridge/api/buses', {name: this.busName}); showToast('Bus created'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async del(id, name) {
+    if (!confirm('Delete bus ' + name + '?')) return;
+    try { await apiCall('DELETE', '/eventbridge/api/buses/' + id); showToast('Deleted'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">EventBridge</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Event buses with schedule and pattern rules — route events to Lambda, SQS, or SNS</p>
+    </div>
+    <button @click="showCreate=true" class="btn-primary">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Create Bus
+    </button>
+  </div>
+
+  <!-- Info box -->
+  <div class="card p-4 bg-blue-50 border-blue-200 flex gap-3 text-sm text-blue-800">
+    <svg class="w-5 h-5 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    <div><strong>Scheduled rules</strong> fire automatically (background loop every 60s). Use <code class="bg-blue-100 px-1 rounded font-mono text-xs">rate(5 minutes)</code>, <code class="bg-blue-100 px-1 rounded font-mono text-xs">rate(1 hour)</code>, etc.
+    <strong class="ml-2">Pattern rules</strong> match events sent via the Put Event API.</div>
+  </div>
+
+  <div class="card overflow-hidden">
+    {% if bus_data %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Bus Name</th>
+          <th class="th">Rules</th>
+          <th class="th">Created</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in bus_data %}
+        <tr class="table-row">
+          <td class="td font-semibold">
+            <a href="/eventbridge/{{ item.bus.id }}" class="text-orange-600 hover:underline">{{ item.bus.name }}</a>
+          </td>
+          <td class="td"><span class="badge bg-purple-50 text-purple-700 text-xs">{{ item.rule_count }} rule{% if item.rule_count != 1 %}s{% endif %}</span></td>
+          <td class="td text-slate-500 text-sm">{{ item.bus.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+          <td class="td">
+            <div class="flex gap-2">
+              <a href="/eventbridge/{{ item.bus.id }}" class="btn-secondary" style="padding:4px 10px;font-size:12px;">View</a>
+              <button @click="del('{{ item.bus.id }}', '{{ item.bus.name }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-12 text-center text-slate-400">
+      <svg class="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+      <p class="font-medium">No event buses yet</p>
+      <p class="text-sm mt-1">Create a bus and add rules to trigger Lambda, SQS, or SNS targets</p>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Create Modal -->
+  <div x-cloak x-show="showCreate" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showCreate=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Create Event Bus</h2>
+      <input x-model="busName" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="my-event-bus"/>
+      <div class="flex gap-3 mt-4">
+        <button @click="create()" class="btn-primary flex-1">Create</button>
+        <button @click="showCreate=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

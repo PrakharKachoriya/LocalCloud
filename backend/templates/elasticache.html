@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}ElastiCache{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">ElastiCache</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showCreate: false,
+  name: '', engine: 'redis', nodeType: 'cache.t1.micro', numNodes: 1,
+  async create() {
+    try {
+      await apiCall('POST', '/elasticache/api/clusters', {name: this.name, engine: this.engine, node_type: this.nodeType, num_nodes: this.numNodes});
+      showToast('Cluster provisioning…'); location.reload();
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async del(id, name) {
+    if (!confirm('Delete cluster ' + name + '?')) return;
+    try { await apiCall('DELETE', '/elasticache/api/clusters/' + id); showToast('Deleting…'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">ElastiCache</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Managed Redis and Memcached clusters for in-memory caching</p>
+    </div>
+    <button @click="showCreate=true" class="btn-primary">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Create Cluster
+    </button>
+  </div>
+
+  <div class="card overflow-hidden">
+    {% if clusters %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Name</th>
+          <th class="th">Engine</th>
+          <th class="th">Node Type</th>
+          <th class="th">Status</th>
+          <th class="th">Endpoint</th>
+          <th class="th">Created</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in clusters %}
+        <tr class="table-row">
+          <td class="td font-semibold">
+            <a href="/elasticache/{{ c.id }}" class="text-orange-600 hover:underline">{{ c.name }}</a>
+          </td>
+          <td class="td">
+            {% if c.engine == 'redis' %}
+            <span class="badge bg-red-50 text-red-700 text-xs">⚡ Redis</span>
+            {% else %}
+            <span class="badge bg-blue-50 text-blue-700 text-xs">🗄️ Memcached</span>
+            {% endif %}
+          </td>
+          <td class="td font-mono text-xs text-slate-500">{{ c.node_type }}</td>
+          <td class="td">
+            {% if c.status == 'available' %}
+            <span class="badge bg-emerald-50 text-emerald-700 text-xs">available</span>
+            {% elif c.status == 'creating' %}
+            <span class="badge bg-amber-50 text-amber-700 text-xs pulse">creating…</span>
+            {% elif c.status == 'error' %}
+            <span class="badge bg-red-50 text-red-700 text-xs">error</span>
+            {% else %}
+            <span class="badge bg-slate-100 text-slate-500 text-xs">{{ c.status }}</span>
+            {% endif %}
+          </td>
+          <td class="td font-mono text-xs text-slate-600">{{ c.endpoint or '—' }}</td>
+          <td class="td text-slate-500 text-sm">{{ c.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+          <td class="td">
+            <div class="flex gap-2">
+              <a href="/elasticache/{{ c.id }}" class="btn-secondary" style="padding:4px 10px;font-size:12px;">View</a>
+              <button @click="del('{{ c.id }}', '{{ c.name }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-12 text-center text-slate-400">
+      <svg class="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18"/></svg>
+      <p class="font-medium">No clusters yet</p>
+      <p class="text-sm mt-1">Launch a Redis or Memcached cluster for caching</p>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Create Modal -->
+  <div x-cloak x-show="showCreate" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showCreate=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Create ElastiCache Cluster</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Cluster Name *</label>
+          <input x-model="name" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="my-cache"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Engine</label>
+          <select x-model="engine" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+            <option value="redis">⚡ Redis 7</option>
+            <option value="memcached">🗄️ Memcached 1.6</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Node Type</label>
+          <select x-model="nodeType" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+            <option value="cache.t1.micro">cache.t1.micro (128 MB) — $0.017/hr</option>
+            <option value="cache.t1.small">cache.t1.small (256 MB) — $0.034/hr</option>
+            <option value="cache.t1.medium">cache.t1.medium (512 MB) — $0.068/hr</option>
+            <option value="cache.t1.large">cache.t1.large (1 GB) — $0.136/hr</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="create()" class="btn-primary flex-1">Create Cluster</button>
+        <button @click="showCreate=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

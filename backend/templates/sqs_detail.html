@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% block title %}{{ queue.name }} — SQS{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/sqs" class="hover:text-slate-700">SQS</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ queue.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="detailApp('{{ queue.id }}')" class="space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ queue.name }}</h1>
+      <div class="text-xs text-slate-400 font-mono mt-0.5">{{ queue.id }}</div>
+    </div>
+    <div class="flex items-center gap-2">
+      <button class="btn-secondary" @click="showSend=true">Send Message</button>
+      <button class="btn-primary" @click="receiveMsg()">Receive Message</button>
+    </div>
+  </div>
+
+  <!-- Stats + info -->
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;">
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Visible</div>
+      <div class="font-bold text-slate-800 text-xl">{{ stats.visible }}</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-amber-500 uppercase tracking-wide mb-1">In-Flight</div>
+      <div class="font-bold text-amber-700 text-xl">{{ stats.in_flight }}</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Total</div>
+      <div class="font-bold text-slate-800 text-xl">{{ stats.total }}</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Visibility Timeout</div>
+      <div class="font-semibold text-slate-800">{{ queue.visibility_timeout }}s</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Retention</div>
+      <div class="font-semibold text-slate-800">{{ (queue.message_retention // 3600) }}h</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Created</div>
+      <div class="font-semibold text-slate-800 text-sm">{{ queue.created_at.strftime('%Y-%m-%d') }}</div>
+    </div>
+  </div>
+
+  <!-- Received message panel -->
+  <div x-show="receivePanel" x-cloak x-transition class="card p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-semibold text-slate-800">Received Message</h3>
+      <button @click="receivePanel=false" class="text-slate-400 hover:text-slate-600">&times;</button>
+    </div>
+    <template x-if="receivedMsg">
+      <div class="space-y-3">
+        <div>
+          <span class="text-xs text-slate-400 uppercase tracking-wide">Body</span>
+          <pre x-text="receivedMsg.body" style="background:#f8fafc;padding:10px;border-radius:6px;font-size:13px;white-space:pre-wrap;margin-top:4px;border:1px solid #e2e8f0;"></pre>
+        </div>
+        <div class="text-xs text-slate-500 space-y-1">
+          <div>Message ID: <span class="font-mono" x-text="receivedMsg.message_id"></span></div>
+          <div>Receive count: <span class="font-mono" x-text="receivedMsg.receive_count"></span></div>
+        </div>
+        <button class="btn-primary text-sm" @click="acknowledgeMsg(receivedMsg.receipt_handle)">
+          Delete (Acknowledge)
+        </button>
+      </div>
+    </template>
+    <div x-show="!receivedMsg" class="text-sm text-slate-400">No visible messages available.</div>
+  </div>
+
+  <!-- Messages list -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="font-semibold text-slate-800">Messages</h3>
+      <div class="flex items-center gap-2">
+        <span class="text-xs text-slate-400">Showing non-deleted messages</span>
+        <button class="btn-danger text-xs py-1.5 px-3"
+                @click="purgeQueue()">Purge All</button>
+      </div>
+    </div>
+    {% if messages %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Status</th>
+          <th class="th">Body</th>
+          <th class="th">Receive Count</th>
+          <th class="th">Sent At</th>
+          <th class="th">Visible After</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for msg in messages %}
+        <tr class="table-row">
+          <td class="td">
+            {% if msg.status == 'in-flight' %}
+            <span class="badge bg-amber-50 text-amber-700 text-xs">in-flight</span>
+            {% else %}
+            <span class="badge bg-emerald-50 text-emerald-700 text-xs">visible</span>
+            {% endif %}
+          </td>
+          <td class="td">
+            <div class="font-mono text-xs text-slate-600 max-w-xs truncate" title="{{ msg.body }}">{{ msg.body[:80] }}{% if msg.body|length > 80 %}...{% endif %}</div>
+          </td>
+          <td class="td font-mono text-sm text-slate-500">{{ msg.receive_count }}</td>
+          <td class="td text-sm text-slate-500">{{ msg.sent_at }}</td>
+          <td class="td text-xs text-slate-400 font-mono">{{ msg.visible_after or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-8 text-center text-slate-400 text-sm">No messages in this queue.</div>
+    {% endif %}
+  </div>
+
+  <!-- Send Message Modal -->
+  <div x-show="showSend" x-cloak
+       style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;">
+    <div class="card" style="width:100%;max-width:480px;" @click.stop>
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="font-semibold text-slate-800">Send Message</h2>
+        <button @click="showSend=false" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+      </div>
+      <div class="p-5">
+        <label class="block text-sm font-medium text-slate-700 mb-1">Message Body</label>
+        <textarea x-model="sendBody" rows="5" placeholder='{"event": "order_placed", "id": 123}'
+                  class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-orange-400 resize-none"></textarea>
+      </div>
+      <div class="p-5 border-t border-slate-100 flex gap-3 justify-end">
+        <button class="btn-secondary" @click="showSend=false">Cancel</button>
+        <button class="btn-primary" @click="sendMsg()">Send</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function detailApp(queueId) {
+  return {
+    queueId,
+    showSend: false,
+    sendBody: '',
+    receivePanel: false,
+    receivedMsg: null,
+
+    async sendMsg() {
+      if (!this.sendBody.trim()) { showToast('Body is required', 'error'); return; }
+      try {
+        await apiCall('POST', `/sqs/api/queues/${this.queueId}/messages`, { body: this.sendBody });
+        showToast('Message sent!');
+        this.showSend = false;
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      }
+    },
+
+    async receiveMsg() {
+      try {
+        const resp = await apiCall('POST', `/sqs/api/queues/${this.queueId}/receive`, { max_messages: 1 });
+        if (resp.messages && resp.messages.length > 0) {
+          this.receivedMsg = resp.messages[0];
+        } else {
+          this.receivedMsg = null;
+        }
+        this.receivePanel = true;
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      }
+    },
+
+    async acknowledgeMsg(receiptHandle) {
+      try {
+        await apiCall('POST', '/sqs/api/messages/delete', {
+          queue_id: this.queueId,
+          receipt_handle: receiptHandle,
+        });
+        showToast('Message acknowledged');
+        this.receivePanel = false;
+        this.receivedMsg = null;
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      }
+    },
+
+    async purgeQueue() {
+      if (!confirm('Purge all messages from this queue?')) return;
+      try {
+        await apiCall('DELETE', `/sqs/api/queues/${this.queueId}/messages`);
+        showToast('Queue purged');
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      }
+    },
+  };
+}
+</script>
+{% endblock %}

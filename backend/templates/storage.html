@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}S3 Storage{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">S3 Buckets</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="storageApp()">
+
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">S3 Storage</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Object storage — local filesystem-backed buckets</p>
+    </div>
+    <button @click="showCreate=true" class="btn-primary">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+      </svg>
+      Create Bucket
+    </button>
+  </div>
+
+  <!-- Create bucket modal -->
+  <div x-show="showCreate" x-cloak class="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+       @click.self="showCreate=false">
+    <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-md">
+      <h2 class="text-base font-semibold text-slate-800 mb-4">Create Bucket</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Bucket Name</label>
+          <input type="text" x-model="newBucket.name" placeholder="my-bucket-name"
+                 class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                 @keyup.enter="createBucket()"/>
+          <p class="text-xs text-slate-400 mt-1">Lowercase letters, numbers, hyphens. 3-63 chars.</p>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Region</label>
+          <select x-model="newBucket.region"
+                  class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400">
+            <option value="local-1">local-1 (Default)</option>
+            <option value="local-2">local-2</option>
+            <option value="local-3">local-3</option>
+          </select>
+        </div>
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" x-model="newBucket.is_public" class="rounded border-slate-300 text-orange-500"/>
+          <span class="text-sm text-slate-700">Make bucket public</span>
+        </label>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="showCreate=false" class="btn-secondary flex-1">Cancel</button>
+        <button @click="createBucket()" class="btn-primary flex-1" :disabled="!newBucket.name">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Buckets grid -->
+  {% if buckets %}
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+    {% for bucket in buckets %}
+    <div class="card hover:shadow-md transition-shadow group">
+      <div class="p-5">
+        <div class="flex items-start justify-between mb-3">
+          <div class="w-10 h-10 bg-sky-100 rounded-lg flex items-center justify-center flex-shrink-0">
+            <svg class="w-5 h-5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/>
+            </svg>
+          </div>
+          <button @click="deleteBucket('{{ bucket.name }}')"
+                  class="opacity-0 group-hover:opacity-100 transition-opacity text-slate-400 hover:text-red-500">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+            </svg>
+          </button>
+        </div>
+        <a href="/storage/buckets/{{ bucket.name }}" class="block">
+          <h3 class="font-semibold text-slate-800 hover:text-orange-500 transition-colors">{{ bucket.name }}</h3>
+        </a>
+        <div class="mt-3 space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-400">Objects</span>
+            <span class="font-medium text-slate-600">{{ bucket_stats[bucket.id].count }}</span>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-400">Size</span>
+            <span class="font-medium text-slate-600">{{ bucket_stats[bucket.id].size }}</span>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-400">Region</span>
+            <span class="font-mono text-slate-600">{{ bucket.region }}</span>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-400">Access</span>
+            <span class="badge {% if bucket.is_public %}bg-amber-100 text-amber-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+              {% if bucket.is_public %}Public{% else %}Private{% endif %}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
+        <span class="text-xs text-slate-400">{{ bucket.created_at.strftime('%b %d, %Y') }}</span>
+        <a href="/storage/buckets/{{ bucket.name }}" class="text-xs text-orange-500 hover:underline">Browse →</a>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card py-20 text-center">
+    <svg class="w-16 h-16 text-slate-200 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+            d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/>
+    </svg>
+    <p class="text-slate-400 font-medium mb-3">No buckets yet</p>
+    <button @click="showCreate=true" class="btn-primary">Create your first bucket</button>
+  </div>
+  {% endif %}
+
+  <!-- How S3 works explainer -->
+  <div class="mt-6 card p-5 border-l-4 border-sky-400">
+    <h3 class="text-sm font-semibold text-slate-700 mb-2">How this mimics AWS S3</h3>
+    <div class="text-xs text-slate-500 space-y-1">
+      <p>• <strong>Buckets</strong> = folders in <code class="bg-slate-100 px-1 rounded">LocalCloud/data/buckets/</code></p>
+      <p>• <strong>Objects</strong> = files stored on disk; metadata (key, size, etag, content-type) stored in SQLite</p>
+      <p>• <strong>ETags</strong> = MD5 hash of file content (same as real S3)</p>
+      <p>• <strong>Regions</strong> = labels only (single-node, no actual replication)</p>
+      <p>• In production S3, objects are chunked, replicated across AZs, and served via CDN — this is the simplified mental model</p>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function storageApp() {
+  return {
+    showCreate: false,
+    newBucket: { name: '', region: 'local-1', is_public: false },
+
+    async createBucket() {
+      if (!this.newBucket.name) return;
+      try {
+        await apiCall('POST', '/storage/api/buckets', this.newBucket);
+        showToast(`Bucket "${this.newBucket.name}" created!`);
+        setTimeout(() => location.reload(), 800);
+      } catch(e) { showToast(e.message, 'error'); }
+    },
+
+    async deleteBucket(name) {
+      if (!confirm(`Delete bucket "${name}"? All objects will be deleted.`)) return;
+      try {
+        await apiCall('DELETE', `/storage/api/buckets/${name}?force=true`);
+        showToast(`Bucket "${name}" deleted`);
+        setTimeout(() => location.reload(), 600);
+      } catch(e) { showToast(e.message, 'error'); }
+    },
+  }
+}
+</script>
+{% endblock %}

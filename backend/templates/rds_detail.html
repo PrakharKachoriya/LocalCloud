@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}{{ rds.name }} — RDS{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/rds" class="hover:text-slate-700">RDS Databases</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ rds.name }}</span>
+{% endblock %}
+
+{% block content %}
+{% set eng = engines.get(rds.engine, {}) %}
+{% set specs = instance_classes.get(rds.instance_class, {}) %}
+
+<div x-data="rdsDetail('{{ rds.id }}', '{{ rds.status }}')" class="space-y-6">
+
+  <!-- Status banner while creating -->
+  <div x-show="status === 'creating'" x-cloak
+       class="card p-4 bg-amber-50 border-amber-200 flex items-center gap-3">
+    <svg class="w-5 h-5 text-amber-500 animate-spin flex-shrink-0" fill="none" viewBox="0 0 24 24">
+      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+    </svg>
+    <div class="text-sm text-amber-800">
+      <strong>Provisioning</strong> — pulling Docker image and starting container. This may take a minute...
+    </div>
+  </div>
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <span class="text-3xl">{{ eng.get('icon', '🗄') }}</span>
+      <div>
+        <h1 class="text-2xl font-bold text-slate-800">{{ rds.name }}</h1>
+        <p class="text-sm text-slate-500 font-mono">{{ rds.id }}</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-3">
+      {% if rds.status == 'available' %}
+      <button onclick="rdsAction('stop','{{ rds.id }}')" class="btn-secondary">Stop</button>
+      {% elif rds.status == 'stopped' %}
+      <button onclick="rdsAction('start','{{ rds.id }}')" class="btn-primary">Start</button>
+      {% endif %}
+      <button onclick="rdsDelete('{{ rds.id }}','{{ rds.name }}')" class="btn-danger">Delete</button>
+    </div>
+  </div>
+
+  <!-- Info grid -->
+  <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Engine</div>
+      <div class="font-medium text-slate-800">{{ eng.get('name', rds.engine) }}</div>
+    </div>
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Status</div>
+      <div x-text="status"
+           :class="{
+             'text-emerald-600 font-medium': status==='available',
+             'text-amber-600 font-medium': status==='creating',
+             'text-slate-500': status==='stopped',
+             'text-red-600 font-medium': status==='error' || status==='deleting',
+           }">{{ rds.status }}</div>
+    </div>
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Endpoint</div>
+      <div class="font-mono text-sm text-slate-700" x-text="endpoint || '—'">{{ rds.endpoint or '—' }}</div>
+    </div>
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Instance Class</div>
+      <div class="font-medium text-slate-800">{{ rds.instance_class }}</div>
+      {% if specs %}
+      <div class="text-xs text-slate-400 mt-0.5">{{ specs.vcpu }} vCPU · {{ specs.memory }} RAM</div>
+      {% endif %}
+    </div>
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Storage</div>
+      <div class="font-medium text-slate-800">{{ rds.storage_gb }} GB</div>
+    </div>
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Created</div>
+      <div class="text-sm text-slate-700">{{ rds.created_at.strftime('%Y-%m-%d %H:%M') }}</div>
+    </div>
+  </div>
+
+  <!-- Connection strings card -->
+  {% if rds.status == 'available' and rds.endpoint %}
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100">
+      <h2 class="font-semibold text-slate-800">Connection Details</h2>
+      <p class="text-xs text-slate-400 mt-0.5">Database: <code class="font-mono">{{ rds.db_name }}</code> — Username: <code class="font-mono">{{ rds.master_username }}</code></p>
+    </div>
+    <div class="p-5 space-y-4">
+      {% if rds.engine == 'redis' %}
+      <!-- Redis only needs CLI -->
+      <div>
+        <div class="text-xs font-medium text-slate-500 mb-1">CLI Command</div>
+        <div class="bg-slate-900 rounded-lg p-4 flex items-center justify-between gap-3">
+          <code class="text-sm text-green-400 font-mono break-all">redis-cli -h localhost -p {{ rds.host_port }}</code>
+          <button onclick="copyText('redis-cli -h localhost -p {{ rds.host_port }}')"
+                  class="flex-shrink-0 text-xs text-slate-400 hover:text-white transition-colors px-2 py-1 rounded bg-slate-700 hover:bg-slate-600">Copy</button>
+        </div>
+      </div>
+      <div>
+        <div class="text-xs font-medium text-slate-500 mb-1">URL / DSN</div>
+        <div class="bg-slate-900 rounded-lg p-4 flex items-center justify-between gap-3">
+          <code class="text-sm text-blue-300 font-mono break-all">redis://localhost:{{ rds.host_port }}/0</code>
+          <button onclick="copyText('redis://localhost:{{ rds.host_port }}/0')"
+                  class="flex-shrink-0 text-xs text-slate-400 hover:text-white transition-colors px-2 py-1 rounded bg-slate-700 hover:bg-slate-600">Copy</button>
+        </div>
+      </div>
+      {% elif rds.engine == 'postgres' %}
+      <div>
+        <div class="text-xs font-medium text-slate-500 mb-1">CLI Command</div>
+        <div class="bg-slate-900 rounded-lg p-4 flex items-center justify-between gap-3">
+          <code class="text-sm text-green-400 font-mono break-all">psql -h localhost -p {{ rds.host_port }} -U {{ rds.master_username }} -d {{ rds.db_name }}</code>
+          <button onclick="copyText('psql -h localhost -p {{ rds.host_port }} -U {{ rds.master_username }} -d {{ rds.db_name }}')"
+                  class="flex-shrink-0 text-xs text-slate-400 hover:text-white transition-colors px-2 py-1 rounded bg-slate-700 hover:bg-slate-600">Copy</button>
+        </div>
+      </div>
+      <div>
+        <div class="text-xs font-medium text-slate-500 mb-1">URL / DSN</div>
+        <div class="bg-slate-900 rounded-lg p-4 flex items-center justify-between gap-3">
+          <code class="text-sm text-blue-300 font-mono break-all">postgresql://{{ rds.master_username }}:&lt;password&gt;@localhost:{{ rds.host_port }}/{{ rds.db_name }}</code>
+          <button onclick="copyText('postgresql://{{ rds.master_username }}:PASSWORD@localhost:{{ rds.host_port }}/{{ rds.db_name }}')"
+                  class="flex-shrink-0 text-xs text-slate-400 hover:text-white transition-colors px-2 py-1 rounded bg-slate-700 hover:bg-slate-600">Copy</button>
+        </div>
+      </div>
+      {% else %}
+      <!-- MySQL / MariaDB -->
+      <div>
+        <div class="text-xs font-medium text-slate-500 mb-1">CLI Command</div>
+        <div class="bg-slate-900 rounded-lg p-4 flex items-center justify-between gap-3">
+          <code class="text-sm text-green-400 font-mono break-all">mysql -h localhost -P {{ rds.host_port }} -u {{ rds.master_username }} -p {{ rds.db_name }}</code>
+          <button onclick="copyText('mysql -h localhost -P {{ rds.host_port }} -u {{ rds.master_username }} -p {{ rds.db_name }}')"
+                  class="flex-shrink-0 text-xs text-slate-400 hover:text-white transition-colors px-2 py-1 rounded bg-slate-700 hover:bg-slate-600">Copy</button>
+        </div>
+      </div>
+      <div>
+        <div class="text-xs font-medium text-slate-500 mb-1">URL / DSN</div>
+        <div class="bg-slate-900 rounded-lg p-4 flex items-center justify-between gap-3">
+          <code class="text-sm text-blue-300 font-mono break-all">mysql+pymysql://{{ rds.master_username }}:&lt;password&gt;@localhost:{{ rds.host_port }}/{{ rds.db_name }}</code>
+          <button onclick="copyText('mysql+pymysql://{{ rds.master_username }}:PASSWORD@localhost:{{ rds.host_port }}/{{ rds.db_name }}')"
+                  class="flex-shrink-0 text-xs text-slate-400 hover:text-white transition-colors px-2 py-1 rounded bg-slate-700 hover:bg-slate-600">Copy</button>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Concept card -->
+  <div class="card p-5 bg-sky-50 border-sky-200">
+    <div class="flex items-start gap-3">
+      <svg class="w-5 h-5 text-sky-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+      </svg>
+      <div class="text-sm text-sky-800">
+        <strong>Under the hood:</strong> Container name is <code class="font-mono bg-sky-100 px-1 rounded">lc-rds-{{ rds.id }}</code>.
+        Data is persisted to <code class="font-mono bg-sky-100 px-1 rounded">data/rds/{{ rds.id }}/</code>.
+        In real AWS, RDS handles storage provisioning, automated snapshots, and parameter groups —
+        all the details Docker exposes here.
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function rdsDetail(rdsId, initialStatus) {
+  return {
+    status: initialStatus,
+    endpoint: '{{ rds.endpoint or "" }}',
+    _poll: null,
+
+    init() {
+      if (this.status === 'creating') {
+        this._poll = setInterval(async () => {
+          try {
+            const d = await apiCall('GET', `/rds/api/instances/${rdsId}/status`);
+            this.status = d.status;
+            if (d.endpoint) this.endpoint = d.endpoint;
+            if (d.status !== 'creating') {
+              clearInterval(this._poll);
+              if (d.status === 'available') {
+                showToast('DB instance is now available!');
+                setTimeout(() => location.reload(), 800);
+              }
+            }
+          } catch(e) { clearInterval(this._poll); }
+        }, 3000);
+      }
+    }
+  }
+}
+
+async function rdsAction(action, rdsId) {
+  try {
+    await apiCall('POST', `/rds/api/instances/${rdsId}/${action}`);
+    showToast(`Instance ${action} successful`);
+    setTimeout(() => location.reload(), 600);
+  } catch(e) { showToast('Error: ' + e.message, 'error'); }
+}
+
+async function rdsDelete(rdsId, name) {
+  if (!confirm(`Delete "${name}"? This will remove the container and all data.`)) return;
+  try {
+    await apiCall('DELETE', `/rds/api/instances/${rdsId}`);
+    showToast('DB instance deleted');
+    setTimeout(() => window.location.href = '/rds', 700);
+  } catch(e) { showToast('Error: ' + e.message, 'error'); }
+}
+
+function copyText(text) {
+  navigator.clipboard.writeText(text).then(() => showToast('Copied to clipboard'));
+}
+</script>
+{% endblock %}

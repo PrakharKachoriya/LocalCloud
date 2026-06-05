@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{% block title %}DNS Manager{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">DNS Manager</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="dnsApp()" class="space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">DNS Manager</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Route 53-like hosted zones and records</p>
+    </div>
+    <button @click="showZoneModal=true" class="btn-primary">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+      </svg>
+      Create Hosted Zone
+    </button>
+  </div>
+
+  <!-- Hosts file info -->
+  <div class="card p-4 flex items-center justify-between">
+    <div class="flex items-start gap-3">
+      <svg class="w-5 h-5 text-slate-400 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+      </svg>
+      <div>
+        <div class="text-sm font-medium text-slate-700">Hosts file</div>
+        <code class="text-xs font-mono text-slate-500">{{ hosts_path }}</code>
+        <p class="text-xs text-slate-400 mt-0.5">
+          Run <code class="bg-slate-100 px-1 rounded">sudo bash -c "cat {{ hosts_path }} >> /etc/hosts"</code>
+          to activate A records on your machine.
+        </p>
+      </div>
+    </div>
+    <a href="/dns/api/hosts-file" class="btn-secondary text-xs">
+      Download hosts file
+    </a>
+  </div>
+
+  <!-- Zones -->
+  {% if zone_data %}
+  <div class="space-y-4">
+    {% for zd in zone_data %}
+    <div class="card overflow-hidden" x-data="zoneApp('{{ zd.zone.id }}')">
+      <!-- Zone header -->
+      <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <svg class="w-4 h-4 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                  d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064"/>
+          </svg>
+          <div>
+            <span class="font-semibold text-slate-800 font-mono">{{ zd.zone.name }}</span>
+            {% if zd.zone.description %}
+            <span class="text-xs text-slate-400 ml-2">{{ zd.zone.description }}</span>
+            {% endif %}
+          </div>
+          <span class="badge bg-slate-100 text-slate-600">{{ zd.count }} records</span>
+        </div>
+        <div class="flex gap-2">
+          <button @click="showAdd=!showAdd" class="btn-secondary text-xs px-3 py-1.5">Add Record</button>
+          <button @click="deleteZone('{{ zd.zone.id }}','{{ zd.zone.name }}')"
+                  class="text-xs text-red-600 hover:text-red-700 font-medium px-2">Delete Zone</button>
+        </div>
+      </div>
+
+      <!-- Records table -->
+      {% if zd.records %}
+      <table class="w-full">
+        <thead>
+          <tr class="bg-white border-b border-slate-100">
+            <th class="th">Name</th>
+            <th class="th">Type</th>
+            <th class="th">Value</th>
+            <th class="th">TTL</th>
+            <th class="th"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rec in zd.records %}
+          <tr class="table-row">
+            <td class="td font-mono text-xs">{{ rec.name }}</td>
+            <td class="td">
+              <span class="badge {% if rec.record_type=='A' %}bg-emerald-100 text-emerald-700
+                {% elif rec.record_type=='CNAME' %}bg-blue-100 text-blue-700
+                {% elif rec.record_type=='TXT' %}bg-purple-100 text-purple-700
+                {% else %}bg-slate-100 text-slate-600{% endif %}">
+                {{ rec.record_type }}
+              </span>
+            </td>
+            <td class="td font-mono text-xs">{{ rec.value }}</td>
+            <td class="td text-xs text-slate-400">{{ rec.ttl }}s</td>
+            <td class="td">
+              <button @click="deleteRecord('{{ rec.id }}')"
+                      class="text-xs text-red-600 hover:text-red-700">Delete</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="p-6 text-center text-sm text-slate-400">No records. Add one to get started.</div>
+      {% endif %}
+
+      <!-- Add record form -->
+      <div x-show="showAdd" x-cloak class="border-t border-slate-200 p-4 bg-slate-50">
+        <h3 class="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-3">Add Record</h3>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Name</label>
+            <input x-model="newRec.name" placeholder="web or @"
+                   class="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-orange-400"/>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Type</label>
+            <select x-model="newRec.type"
+                    class="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-orange-400">
+              <option>A</option>
+              <option>CNAME</option>
+              <option>TXT</option>
+              <option>MX</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Value</label>
+            <input x-model="newRec.value" placeholder="192.168.1.10"
+                   class="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-orange-400"/>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">TTL (s)</label>
+            <input x-model="newRec.ttl" type="number" value="300"
+                   class="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-orange-400"/>
+          </div>
+        </div>
+        <div class="mt-3">
+          <button @click="addRecord()" :disabled="!newRec.name||!newRec.value" class="btn-primary text-xs"
+                  :class="(!newRec.name||!newRec.value)?'opacity-50 cursor-not-allowed':''">
+            Add Record
+          </button>
+        </div>
+      </div>
+
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card p-12 text-center">
+    <div class="text-4xl mb-3">🌐</div>
+    <div class="text-slate-500 text-sm">No hosted zones. Create one like <code class="font-mono bg-slate-100 px-1 rounded">localcloud.internal</code></div>
+  </div>
+  {% endif %}
+
+  <!-- Concept card -->
+  <div class="card p-5 bg-sky-50 border-sky-200">
+    <div class="flex items-start gap-3">
+      <svg class="w-5 h-5 text-sky-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+      </svg>
+      <div class="text-sm text-sky-800">
+        <strong>How it works:</strong> Records are stored in SQLite. When you add an A record,
+        LocalCloud writes a <code class="bg-sky-100 px-1 rounded font-mono text-xs">/etc/hosts</code>-style
+        file you can append to your machine's hosts file. In real AWS Route 53, records propagate
+        to Anycast DNS servers globally — here you see the raw zone data that DNS servers work from.
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Zone Modal -->
+  <div x-show="showZoneModal" x-cloak class="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-md p-6" @click.stop>
+      <h2 class="text-lg font-semibold text-slate-800 mb-4">Create Hosted Zone</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Zone Name</label>
+          <input x-model="newZone.name" type="text" placeholder="localcloud.internal"
+                 class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"/>
+          <p class="text-xs text-slate-400 mt-1">Use .internal or .local for private zones</p>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Description (optional)</label>
+          <input x-model="newZone.description" type="text" placeholder="My private zone"
+                 class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"/>
+        </div>
+      </div>
+      <div class="flex justify-end gap-3 mt-6">
+        <button @click="showZoneModal=false" class="btn-secondary">Cancel</button>
+        <button @click="createZone()" :disabled="!newZone.name" class="btn-primary"
+                :class="!newZone.name?'opacity-50 cursor-not-allowed':''">
+          Create Zone
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function dnsApp() {
+  return {
+    showZoneModal: false,
+    newZone: { name: '', description: '' },
+
+    async createZone() {
+      try {
+        await apiCall('POST', '/dns/api/zones', this.newZone);
+        showToast('Zone created');
+        setTimeout(() => location.reload(), 600);
+      } catch(e) { showToast('Error: ' + e.message, 'error'); }
+    },
+
+    async deleteZone(id, name) {
+      if (!confirm(`Delete zone "${name}" and all its records?`)) return;
+      try {
+        await apiCall('DELETE', `/dns/api/zones/${id}`);
+        showToast('Zone deleted');
+        setTimeout(() => location.reload(), 600);
+      } catch(e) { showToast('Error: ' + e.message, 'error'); }
+    }
+  }
+}
+
+function zoneApp(zoneId) {
+  return {
+    showAdd: false,
+    newRec: { name: '', type: 'A', value: '', ttl: 300 },
+
+    async addRecord() {
+      try {
+        await apiCall('POST', '/dns/api/records', {
+          zone_id: zoneId, name: this.newRec.name,
+          record_type: this.newRec.type, value: this.newRec.value,
+          ttl: parseInt(this.newRec.ttl)
+        });
+        showToast('Record added');
+        setTimeout(() => location.reload(), 600);
+      } catch(e) { showToast('Error: ' + e.message, 'error'); }
+    },
+
+    async deleteRecord(id) {
+      if (!confirm('Delete this record?')) return;
+      try {
+        await apiCall('DELETE', `/dns/api/records/${id}`);
+        showToast('Record deleted');
+        setTimeout(() => location.reload(), 600);
+      } catch(e) { showToast('Error: ' + e.message, 'error'); }
+    }
+  }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+{% block title %}RDS Databases{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">RDS Databases</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="rdsApp()" class="space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">RDS Databases</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Managed Docker-backed database instances — like AWS RDS</p>
+    </div>
+    <button @click="showCreate=true" class="btn-primary">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+      </svg>
+      Create DB Instance
+    </button>
+  </div>
+
+  <!-- Concept card -->
+  <div class="card p-4 bg-sky-50 border-sky-200 flex items-start gap-3">
+    <svg class="w-5 h-5 text-sky-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+    </svg>
+    <div class="text-sm text-sky-800">
+      <strong>How it works:</strong> In AWS, RDS handles automated backups, multi-AZ replication, and failover.
+      Here each instance is a Docker container — you can see exactly what managed services abstract away.
+      Your data is persisted to <code class="font-mono bg-sky-100 px-1 rounded">data/rds/&lt;id&gt;/</code> on the host.
+    </div>
+  </div>
+
+  <!-- Table -->
+  {% if rds_instances %}
+  <div class="card overflow-hidden">
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-200">
+        <tr>
+          <th class="th">Engine</th>
+          <th class="th">Instance ID / Name</th>
+          <th class="th">Status</th>
+          <th class="th">Endpoint</th>
+          <th class="th">Class</th>
+          <th class="th">Storage</th>
+          <th class="th">Created</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rds in rds_instances %}
+        {% set eng = engines.get(rds.engine, {}) %}
+        <tr class="table-row">
+          <td class="td">
+            <div class="flex items-center gap-2">
+              <span class="text-lg">{{ eng.get('icon', '🗄') }}</span>
+              <span class="text-sm font-medium text-slate-700">{{ eng.get('name', rds.engine) }}</span>
+            </div>
+          </td>
+          <td class="td">
+            <div>
+              <a href="/rds/{{ rds.id }}" class="font-mono text-sm font-medium text-orange-600 hover:text-orange-700">{{ rds.id }}</a>
+              <div class="text-xs text-slate-400 mt-0.5">{{ rds.name }}</div>
+            </div>
+          </td>
+          <td class="td">
+            {% if rds.status == 'available' %}
+              <span class="badge bg-emerald-100 text-emerald-700">
+                <span class="status-dot bg-emerald-500 pulse"></span>available
+              </span>
+            {% elif rds.status == 'creating' %}
+              <span class="badge bg-amber-100 text-amber-700">
+                <span class="status-dot bg-amber-400 pulse"></span>creating
+              </span>
+            {% elif rds.status == 'stopped' %}
+              <span class="badge bg-slate-100 text-slate-600">
+                <span class="status-dot bg-slate-400"></span>stopped
+              </span>
+            {% elif rds.status == 'deleting' %}
+              <span class="badge bg-red-100 text-red-700">
+                <span class="status-dot bg-red-400 pulse"></span>deleting
+              </span>
+            {% else %}
+              <span class="badge bg-red-100 text-red-700">{{ rds.status }}</span>
+            {% endif %}
+          </td>
+          <td class="td">
+            <span class="font-mono text-xs text-slate-600">{{ rds.endpoint or '—' }}</span>
+          </td>
+          <td class="td text-xs text-slate-500">{{ rds.instance_class }}</td>
+          <td class="td text-xs text-slate-500">{{ rds.storage_gb }} GB</td>
+          <td class="td text-xs text-slate-400">{{ rds.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+          <td class="td">
+            <div class="flex items-center gap-3">
+              <a href="/rds/{{ rds.id }}" class="text-xs text-blue-600 hover:text-blue-700 font-medium">Details</a>
+              {% if rds.status == 'available' %}
+              <button onclick="rdsAction('stop','{{ rds.id }}')" class="text-xs text-amber-600 hover:text-amber-700 font-medium">Stop</button>
+              {% elif rds.status == 'stopped' %}
+              <button onclick="rdsAction('start','{{ rds.id }}')" class="text-xs text-emerald-600 hover:text-emerald-700 font-medium">Start</button>
+              {% endif %}
+              <button onclick="rdsDelete('{{ rds.id }}','{{ rds.name }}')" class="text-xs text-red-600 hover:text-red-700 font-medium">Delete</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="card p-12 text-center">
+    <div class="text-4xl mb-3">🗄️</div>
+    <div class="text-slate-500 text-sm mb-1">No database instances yet.</div>
+    <div class="text-slate-400 text-xs">Create one with MySQL, PostgreSQL, Redis, or MariaDB.</div>
+  </div>
+  {% endif %}
+
+  <!-- Create Modal -->
+  <div x-show="showCreate" x-cloak class="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
+       @click.self="showCreate=false">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 max-h-screen overflow-y-auto" @click.stop>
+      <h2 class="text-lg font-semibold text-slate-800 mb-5">Create DB Instance</h2>
+
+      <div class="space-y-4">
+        <!-- Name -->
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Instance Name</label>
+          <input x-model="form.name" type="text" placeholder="my-postgres-db"
+                 class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"/>
+        </div>
+
+        <!-- Engine -->
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-2">Engine</label>
+          <div class="grid grid-cols-2 gap-2">
+            {% for key, eng in engines.items() %}
+            <label class="flex items-center gap-3 p-3 border-2 rounded-lg cursor-pointer transition-colors"
+                   :class="form.engine==='{{ key }}' ? 'border-orange-400 bg-orange-50' : 'border-slate-200 hover:border-slate-300'">
+              <input type="radio" x-model="form.engine" value="{{ key }}" class="hidden"/>
+              <span class="text-2xl">{{ eng.icon }}</span>
+              <div>
+                <div class="text-sm font-medium text-slate-800">{{ eng.name }}</div>
+                <div class="text-xs text-slate-400">port {{ eng.port }}</div>
+              </div>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- Instance Class -->
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Instance Class</label>
+          <select x-model="form.instance_class"
+                  class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400">
+            {% for cls, spec in instance_classes.items() %}
+            <option value="{{ cls }}">{{ cls }} — {{ spec.vcpu }} vCPU, {{ spec.memory }} RAM (${{ spec.price_hr }}/hr)</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- DB Name -->
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Database Name</label>
+          <input x-model="form.db_name" type="text" placeholder="localcloud"
+                 class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"/>
+        </div>
+
+        <!-- Username -->
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Master Username</label>
+          <input x-model="form.master_username" type="text" placeholder="admin"
+                 class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"/>
+        </div>
+
+        <!-- Password -->
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Master Password</label>
+          <input x-model="form.master_password" type="password" placeholder="••••••••"
+                 class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"/>
+        </div>
+
+        <!-- VPC -->
+        {% if vpcs %}
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">VPC (optional)</label>
+          <select x-model="form.vpc_id"
+                  class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400">
+            <option value="">No VPC</option>
+            {% for vpc in vpcs %}
+            <option value="{{ vpc.id }}">{{ vpc.name }} ({{ vpc.cidr_block }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="flex justify-end gap-3 mt-6">
+        <button @click="showCreate=false" class="btn-secondary">Cancel</button>
+        <button @click="createRDS()"
+                :disabled="!form.name || !form.engine || !form.master_username || !form.master_password"
+                :class="(!form.name || !form.engine || !form.master_username || !form.master_password) ? 'opacity-50 cursor-not-allowed' : ''"
+                class="btn-primary">
+          Create Instance
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function rdsApp() {
+  return {
+    showCreate: false,
+    form: {
+      name: '',
+      engine: 'postgres',
+      instance_class: 'db.t1.micro',
+      db_name: 'localcloud',
+      master_username: 'admin',
+      master_password: '',
+      vpc_id: '',
+    },
+
+    async createRDS() {
+      try {
+        const body = {...this.form};
+        if (!body.vpc_id) delete body.vpc_id;
+        const d = await apiCall('POST', '/rds/api/instances', body);
+        showToast('DB instance creating... pulling image');
+        this.showCreate = false;
+        // Poll status until available
+        const rdsId = d.rds_id;
+        const poll = setInterval(async () => {
+          try {
+            const s = await apiCall('GET', `/rds/api/instances/${rdsId}/status`);
+            if (s.status === 'available') {
+              clearInterval(poll);
+              showToast('DB instance available!');
+              window.location.href = `/rds/${rdsId}`;
+            } else if (s.status === 'error') {
+              clearInterval(poll);
+              showToast('DB instance failed to provision', 'error');
+              location.reload();
+            }
+          } catch(e) { clearInterval(poll); }
+        }, 3000);
+      } catch(e) { showToast('Error: ' + e.message, 'error'); }
+    }
+  }
+}
+
+async function rdsAction(action, rdsId) {
+  try {
+    await apiCall('POST', `/rds/api/instances/${rdsId}/${action}`);
+    showToast(`Instance ${action} successful`);
+    setTimeout(() => location.reload(), 600);
+  } catch(e) { showToast('Error: ' + e.message, 'error'); }
+}
+
+async function rdsDelete(rdsId, name) {
+  if (!confirm(`Delete "${name}"? This will remove the container and all data.`)) return;
+  try {
+    await apiCall('DELETE', `/rds/api/instances/${rdsId}`);
+    showToast('DB instance deleted');
+    setTimeout(() => location.reload(), 700);
+  } catch(e) { showToast('Error: ' + e.message, 'error'); }
+}
+</script>
+{% endblock %}

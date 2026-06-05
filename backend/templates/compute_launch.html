@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% block title %}Launch Instance{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/compute" class="hover:text-orange-500">EC2</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">Launch Instance</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="launchApp()" class="max-w-4xl">
+
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-slate-800">Launch Instance</h1>
+    <p class="text-sm text-slate-500 mt-0.5">Configure and launch a new Docker-backed virtual machine</p>
+  </div>
+
+  <!-- Step indicators -->
+  <div class="flex items-center gap-2 mb-8">
+    <template x-for="(s, i) in steps" :key="i">
+      <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 cursor-pointer" @click="if(i < step) step=i">
+          <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all"
+               :class="step===i ? 'bg-orange-500 text-white' : i < step ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500'">
+            <template x-if="i < step">✓</template>
+            <template x-if="i >= step" x-text="i+1"></template>
+          </div>
+          <span class="text-sm font-medium" :class="step===i ? 'text-orange-600' : 'text-slate-500'" x-text="s"></span>
+        </div>
+        <div x-show="i < steps.length-1" class="w-12 h-px bg-slate-200"></div>
+      </div>
+    </template>
+  </div>
+
+  <form @submit.prevent="launch()">
+
+  <!-- Step 0: Name & Instance Type -->
+  <div x-show="step===0" class="space-y-5">
+    <div class="card p-6">
+      <h2 class="text-base font-semibold text-slate-700 mb-4">Basic Configuration</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1.5">Instance Name</label>
+          <input type="text" x-model="form.name" placeholder="e.g. my-web-server"
+                 class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+                 required/>
+          <p class="text-xs text-slate-400 mt-1">Lowercase letters, numbers, and hyphens</p>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1.5">Instance Type</label>
+          <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+            {% for name, specs in instance_types.items() %}
+            <label class="cursor-pointer">
+              <input type="radio" name="instance_type" value="{{ name }}"
+                     x-model="form.instance_type" class="sr-only"/>
+              <div class="border-2 rounded-lg p-3 transition-all"
+                   :class="form.instance_type==='{{ name }}' ? 'border-orange-500 bg-orange-50' : 'border-slate-200 hover:border-slate-300'">
+                <div class="font-mono text-sm font-bold text-slate-700">{{ name }}</div>
+                <div class="text-xs text-slate-500 mt-1">{{ specs.vcpu }} vCPU · {{ specs.memory }} RAM</div>
+                <div class="text-xs text-orange-500 font-medium mt-0.5">${{ '%.4f'|format(specs.price_hr) }}/hr</div>
+              </div>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="flex justify-end">
+      <button type="button" @click="step=1" :disabled="!form.name || !form.instance_type"
+              class="btn-primary" :class="(!form.name||!form.instance_type)?'opacity-50 cursor-not-allowed':''">
+        Next: Choose Image →
+      </button>
+    </div>
+  </div>
+
+  <!-- Step 1: Image -->
+  <div x-show="step===1" class="space-y-5">
+    <div class="card p-6">
+      <h2 class="text-base font-semibold text-slate-700 mb-4">Choose Base Image (AMI)</h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {% for tag, info in images.items() %}
+        <label class="cursor-pointer">
+          <input type="radio" name="image" value="{{ tag }}" x-model="form.image" class="sr-only"/>
+          <div class="border-2 rounded-lg p-4 flex items-center gap-4 transition-all"
+               :class="form.image==='{{ tag }}' ? 'border-orange-500 bg-orange-50' : 'border-slate-200 hover:border-slate-300'">
+            <span class="text-2xl">{{ info.icon }}</span>
+            <div>
+              <div class="text-sm font-semibold text-slate-700">{{ info.name }}</div>
+              <div class="text-xs font-mono text-slate-400 mt-0.5">{{ tag }}</div>
+              <div class="text-xs text-slate-500 mt-0.5">Shell: <span class="font-mono">{{ info.shell }}</span></div>
+            </div>
+          </div>
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="flex justify-between">
+      <button type="button" @click="step=0" class="btn-secondary">← Back</button>
+      <button type="button" @click="step=2" :disabled="!form.image"
+              class="btn-primary" :class="!form.image?'opacity-50 cursor-not-allowed':''">
+        Next: Network →
+      </button>
+    </div>
+  </div>
+
+  <!-- Step 2: Network -->
+  <div x-show="step===2" class="space-y-5">
+    <div class="card p-6">
+      <h2 class="text-base font-semibold text-slate-700 mb-4">Network Configuration</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1.5">VPC</label>
+          <select x-model="form.vpc_id"
+                  class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400">
+            {% for vpc in vpcs %}
+            <option value="{{ vpc.id }}">{{ vpc.name }} ({{ vpc.cidr_block }}){% if vpc.is_default %} — default{% endif %}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1.5">Security Groups</label>
+          <div class="space-y-2">
+            {% for sg in security_groups %}
+            <label class="flex items-center gap-3 p-3 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50">
+              <input type="checkbox" :value="'{{ sg.id }}'" x-model="form.security_group_ids"
+                     class="rounded border-slate-300 text-orange-500 focus:ring-orange-400"/>
+              <div>
+                <div class="text-sm font-medium text-slate-700">{{ sg.name }}</div>
+                <div class="text-xs text-slate-400">{{ sg.description }}</div>
+              </div>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="flex justify-between">
+      <button type="button" @click="step=1" class="btn-secondary">← Back</button>
+      <button type="button" @click="step=3" class="btn-primary">Next: Review →</button>
+    </div>
+  </div>
+
+  <!-- Step 3: Review & Launch -->
+  <div x-show="step===3" class="space-y-5">
+    <div class="card p-6">
+      <h2 class="text-base font-semibold text-slate-700 mb-4">Review & Launch</h2>
+      <div class="bg-slate-50 rounded-lg p-4 space-y-3 font-mono text-sm">
+        <div class="flex justify-between">
+          <span class="text-slate-500">Name</span>
+          <span class="text-slate-800 font-semibold" x-text="form.name"></span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-500">Instance Type</span>
+          <span class="text-slate-800" x-text="form.instance_type"></span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-500">Image</span>
+          <span class="text-slate-800" x-text="form.image"></span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-500">Security Groups</span>
+          <span class="text-slate-800" x-text="form.security_group_ids.length + ' selected'"></span>
+        </div>
+      </div>
+      <div class="mt-4 p-4 bg-amber-50 border border-amber-200 rounded-lg">
+        <div class="flex items-start gap-2">
+          <svg class="w-4 h-4 text-amber-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                  d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+          <p class="text-xs text-amber-700">
+            <strong>Note:</strong> You'll be redirected immediately. The instance detail page will auto-refresh
+            while Docker pulls the image (first time: 30-120s depending on image size; cached images start in ~2s).
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Launching overlay -->
+    <div x-show="launching" class="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+      <div class="bg-white rounded-xl p-8 shadow-xl text-center max-w-sm">
+        <div class="w-12 h-12 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+        <div class="text-slate-700 font-semibold" x-text="launchMsg"></div>
+        <div class="text-slate-400 text-sm mt-2">This may take a moment...</div>
+      </div>
+    </div>
+
+    <div class="flex justify-between">
+      <button type="button" @click="step=2" class="btn-secondary">← Back</button>
+      <button type="submit" class="btn-primary" :disabled="launching">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+        </svg>
+        <span x-text="launching ? 'Launching...' : 'Launch Instance'"></span>
+      </button>
+    </div>
+  </div>
+
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function launchApp() {
+  return {
+    step: 0,
+    steps: ['Configure', 'Image', 'Network', 'Launch'],
+    launching: false,
+    launchMsg: 'Pulling image and starting container...',
+    form: {
+      name: '',
+      instance_type: 't1.micro',
+      image: '',
+      vpc_id: '{{ vpcs[0].id if vpcs else "" }}',
+      security_group_ids: [],
+    },
+
+    async launch() {
+      this.launching = true;
+      this.launchMsg = 'Submitting launch request...';
+      try {
+        const data = await apiCall('POST', '/compute/api/instances', this.form);
+        this.launchMsg = 'Instance queued! Redirecting to status page...';
+        // Redirect immediately — the instance detail page will poll until running
+        setTimeout(() => { window.location.href = '/compute/instances/' + data.instance_id; }, 600);
+      } catch(e) {
+        this.launching = false;
+        showToast('Launch failed: ' + e.message, 'error');
+      }
+    }
+  }
+}
+</script>
+{% endblock %}

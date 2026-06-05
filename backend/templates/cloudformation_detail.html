@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}{{ stack.name }} — CloudFormation{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/cloudformation" class="hover:text-slate-700">CloudFormation</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ stack.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  async del() {
+    if (!confirm('Delete stack {{ stack.name }} and all its resources?')) return;
+    try { await apiCall('DELETE', '/cloudformation/api/stacks/{{ stack.id }}'); showToast('Deleting…'); location.href='/cloudformation'; }
+    catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ stack.name }}</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Stack ID: <span class="font-mono">{{ stack.id }}</span></p>
+    </div>
+    <button @click="del()" class="btn-danger">Delete Stack</button>
+  </div>
+
+  <!-- Status card -->
+  <div class="card p-5 grid grid-cols-3 gap-4">
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Status</div>
+      {% if stack.status == 'CREATE_COMPLETE' %}
+      <span class="badge bg-emerald-50 text-emerald-700">✓ CREATE_COMPLETE</span>
+      {% elif stack.status == 'CREATE_FAILED' %}
+      <span class="badge bg-red-50 text-red-700">✗ CREATE_FAILED</span>
+      {% else %}
+      <span class="badge bg-slate-100 text-slate-500">{{ stack.status }}</span>
+      {% endif %}
+    </div>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Created</div>
+      <div class="text-sm text-slate-700">{{ stack.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</div>
+    </div>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Resources</div>
+      <div class="text-sm font-semibold text-slate-700">{{ resources|length }}</div>
+    </div>
+  </div>
+
+  <!-- Parameters -->
+  {% if stack.parameters %}
+  <div class="card p-5">
+    <h3 class="font-semibold text-slate-800 mb-3">Parameters</h3>
+    <div class="grid grid-cols-2 gap-2">
+      {% for k, v in stack.parameters.items() %}
+      <div class="flex items-center gap-2 text-sm">
+        <span class="font-mono text-slate-500 text-xs bg-slate-100 px-2 py-0.5 rounded">{{ k }}</span>
+        <span class="text-slate-700">{{ v }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Outputs -->
+  {% if stack.outputs %}
+  <div class="card p-5">
+    <h3 class="font-semibold text-slate-800 mb-3">Outputs</h3>
+    <div class="grid grid-cols-2 gap-2">
+      {% for k, v in stack.outputs.items() %}
+      <div class="flex items-center gap-2 text-sm">
+        <span class="font-mono text-slate-500 text-xs bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded">{{ k }}</span>
+        <span class="font-mono text-slate-700 text-xs">{{ v }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Resources -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100">
+      <h3 class="font-semibold text-slate-800">Resources</h3>
+    </div>
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Logical ID</th>
+          <th class="th">Type</th>
+          <th class="th">Physical ID</th>
+          <th class="th">Status</th>
+          <th class="th">Created</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in resources %}
+        <tr class="table-row">
+          <td class="td font-semibold text-slate-800">{{ r.logical_id }}</td>
+          <td class="td font-mono text-xs text-slate-500">{{ r.resource_type }}</td>
+          <td class="td font-mono text-xs text-slate-600">{{ r.physical_id or '—' }}</td>
+          <td class="td">
+            {% if r.status == 'CREATE_COMPLETE' %}
+            <span class="badge bg-emerald-50 text-emerald-700 text-xs">✓ COMPLETE</span>
+            {% elif r.status == 'CREATE_FAILED' %}
+            <span class="badge bg-red-50 text-red-700 text-xs">✗ FAILED</span>
+            {% else %}
+            <span class="badge bg-slate-100 text-slate-500 text-xs">{{ r.status }}</span>
+            {% endif %}
+          </td>
+          <td class="td text-slate-500 text-sm">{{ r.created_at.strftime('%H:%M:%S') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Template source -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100">
+      <h3 class="font-semibold text-slate-800">Template Source</h3>
+    </div>
+    <pre class="bg-slate-900 text-green-400 p-5 text-xs font-mono overflow-auto max-h-96">{{ stack.template_body }}</pre>
+  </div>
+
+</div>
+{% endblock %}

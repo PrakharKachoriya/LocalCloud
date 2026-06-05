@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Step Functions{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">Step Functions</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showCreate: false,
+  smName: '',
+  smDef: '{\n  &quot;Comment&quot;: &quot;My state machine&quot;,\n  &quot;StartAt&quot;: &quot;Hello&quot;,\n  &quot;States&quot;: {\n    &quot;Hello&quot;: {\n      &quot;Type&quot;: &quot;Pass&quot;,\n      &quot;Result&quot;: {&quot;message&quot;: &quot;Hello from Step Functions!&quot;},\n      &quot;End&quot;: true\n    }\n  }\n}',
+  async create() {
+    try {
+      const r = await apiCall('POST', '/stepfunctions/api/state-machines', {name: this.smName, definition: this.smDef});
+      showToast('State machine created'); location.reload();
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async del(id, name) {
+    if (!confirm('Delete state machine ' + name + '?')) return;
+    try { await apiCall('DELETE', '/stepfunctions/api/state-machines/' + id); showToast('Deleted'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">Step Functions</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Visual workflows that chain Lambda functions — stateful serverless pipelines</p>
+    </div>
+    <button @click="showCreate=true" class="btn-primary">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Create State Machine
+    </button>
+  </div>
+
+  <!-- State types reference -->
+  <div class="card p-4">
+    <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Supported State Types</div>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+      {% for t, desc, color in [('Task','Invoke Lambda function','bg-orange-100 text-orange-700'),('Pass','Pass input to output','bg-blue-100 text-blue-700'),('Wait','Wait N seconds (max 30)','bg-purple-100 text-purple-700'),('Choice','Branch on condition','bg-amber-100 text-amber-700'),('Parallel','Run branches concurrently','bg-teal-100 text-teal-700'),('Map','Process each item in list','bg-cyan-100 text-cyan-700'),('Succeed','End successfully','bg-emerald-100 text-emerald-700'),('Fail','End with failure','bg-red-100 text-red-700')] %}
+      <div class="flex flex-col gap-1 p-2 rounded-lg bg-slate-50">
+        <span class="badge {{ color }} text-xs w-fit">{{ t }}</span>
+        <span class="text-slate-500">{{ desc }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% if sm_data %}
+  {% for item in sm_data %}
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <div>
+        <a href="/stepfunctions/{{ item.sm.id }}" class="font-semibold text-slate-800 hover:text-orange-600 text-lg">{{ item.sm.name }}</a>
+        <span class="ml-2 badge bg-emerald-50 text-emerald-700 text-xs">{{ item.sm.status }}</span>
+        {% if item.running > 0 %}
+        <span class="ml-1 badge bg-amber-50 text-amber-700 text-xs pulse">{{ item.running }} running</span>
+        {% endif %}
+      </div>
+      <div class="flex gap-2">
+        <a href="/stepfunctions/{{ item.sm.id }}" class="btn-secondary" style="padding:6px 12px;font-size:12px;">View</a>
+        <button @click="del('{{ item.sm.id }}','{{ item.sm.name }}')" class="btn-danger" style="padding:6px 12px;font-size:12px;">Delete</button>
+      </div>
+    </div>
+    {% if item.executions %}
+    <div class="divide-y divide-slate-100">
+      {% for ex in item.executions %}
+      <a href="/stepfunctions/executions/{{ ex.id }}" class="flex items-center gap-3 px-5 py-3 hover:bg-slate-50 transition-colors">
+        <span class="w-2 h-2 rounded-full flex-shrink-0
+          {% if ex.status == 'RUNNING' %}bg-amber-400 pulse
+          {% elif ex.status == 'SUCCEEDED' %}bg-emerald-400
+          {% elif ex.status == 'FAILED' %}bg-red-400
+          {% else %}bg-slate-400{% endif %}"></span>
+        <span class="font-mono text-xs text-slate-500">{{ ex.id[:16] }}…</span>
+        <span class="badge text-xs
+          {% if ex.status == 'RUNNING' %}bg-amber-50 text-amber-700
+          {% elif ex.status == 'SUCCEEDED' %}bg-emerald-50 text-emerald-700
+          {% elif ex.status == 'FAILED' %}bg-red-50 text-red-700
+          {% else %}bg-slate-100 text-slate-500{% endif %}">{{ ex.status }}</span>
+        <span class="text-slate-400 text-xs ml-auto">{{ ex.started_at.strftime('%H:%M:%S') }}</span>
+        <span class="text-slate-400 text-xs">→ {{ ex.current_state or '—' }}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="px-5 py-4 text-sm text-slate-400">No executions yet.</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% else %}
+  <div class="card p-12 text-center text-slate-400">
+    <svg class="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+    <p class="font-medium">No state machines yet</p>
+    <p class="text-sm mt-1">Create a workflow to chain Lambda functions and control flow</p>
+  </div>
+  {% endif %}
+
+  <!-- Create Modal -->
+  <div x-cloak x-show="showCreate" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showCreate=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Create State Machine</h2>
+      <div class="space-y-4">
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Name *</label>
+          <input x-model="smName" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="my-workflow"/></div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Definition (Amazon States Language JSON)</label>
+          <textarea x-model="smDef" rows="14" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"></textarea>
+          <p class="text-xs text-slate-400 mt-1">For Task states, use the Lambda function ID as <code class="font-mono bg-slate-100 px-1 rounded">"Resource": "fn-abc123"</code></p>
+        </div>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="create()" class="btn-primary flex-1">Create</button>
+        <button @click="showCreate=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

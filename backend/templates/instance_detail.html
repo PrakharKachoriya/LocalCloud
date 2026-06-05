@@ -1,0 +1,397 @@
+{% extends "base.html" %}
+{% block title %}{{ instance.name }}{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/compute" class="hover:text-orange-500">EC2</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ instance.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="instanceApp()" x-init="init()">
+
+  <!-- Pending banner -->
+  {% if instance.status == 'pending' %}
+  <div class="mb-5 p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-3">
+    <div class="w-5 h-5 border-2 border-amber-500 border-t-transparent rounded-full animate-spin flex-shrink-0"></div>
+    <div>
+      <div class="text-sm font-medium text-amber-800">Launching instance…</div>
+      <div class="text-xs text-amber-600 mt-0.5">
+        Docker is pulling <code class="bg-amber-100 px-1 rounded">{{ instance.image }}</code> and starting the container.
+        First launch may take 1–3 minutes. This page refreshes automatically.
+      </div>
+    </div>
+  </div>
+  {% elif instance.status == 'error' %}
+  <div class="mb-5 p-4 bg-red-50 border border-red-200 rounded-xl flex items-center gap-3">
+    <svg class="w-5 h-5 text-red-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+    </svg>
+    <div class="text-sm text-red-700">Launch failed. Check activity log for details.</div>
+  </div>
+  {% endif %}
+
+  <!-- Header -->
+  <div class="flex items-start justify-between mb-6">
+    <div>
+      <div class="flex items-center gap-3 mb-1">
+        <h1 class="text-2xl font-bold text-slate-800">{{ instance.name }}</h1>
+        <span class="badge text-sm
+          {% if instance.status == 'running' %}bg-emerald-100 text-emerald-700
+          {% elif instance.status == 'stopped' %}bg-slate-100 text-slate-600
+          {% elif instance.status == 'pending' %}bg-amber-100 text-amber-700
+          {% else %}bg-red-100 text-red-600{% endif %}" id="status-badge">
+          {% if instance.status == 'running' %}<span class="status-dot pulse bg-emerald-400"></span>{% endif %}
+          {{ instance.status }}
+        </span>
+      </div>
+      <div class="text-sm font-mono text-slate-400">{{ instance.id }}</div>
+    </div>
+    <div class="flex items-center gap-2">
+      {% if instance.status == 'running' %}
+      <button @click="stopInstance()" class="btn-secondary">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z M9 10h6v4H9z"/>
+        </svg>
+        Stop
+      </button>
+      <button @click="activeTab='terminal'" class="btn-primary">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 002 2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+        </svg>
+        Connect (Terminal)
+      </button>
+      {% elif instance.status == 'stopped' %}
+      <button @click="startInstance()" class="btn-primary">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+        Start
+      </button>
+      {% endif %}
+      <button @click="terminateInstance()" class="btn-danger">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+        </svg>
+        Terminate
+      </button>
+    </div>
+  </div>
+
+  <!-- Info cards row -->
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 mb-1">Instance Type</div>
+      <div class="font-mono font-bold text-slate-700">{{ instance.instance_type }}</div>
+      <div class="text-xs text-slate-500 mt-0.5">{{ specs.vcpu }} vCPU · {{ specs.memory }}</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 mb-1">Image</div>
+      <div class="font-medium text-slate-700 text-sm">{{ image_info.name or instance.image }}</div>
+      <div class="text-xs font-mono text-slate-400">{{ instance.image }}</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 mb-1">Private IP</div>
+      <div class="font-mono font-bold text-slate-700">{{ instance.private_ip or '—' }}</div>
+      <div class="text-xs text-slate-400 mt-0.5">Internal</div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs text-slate-400 mb-1">Public IP</div>
+      <div class="font-mono font-bold text-slate-700">{{ instance.public_ip or '—' }}</div>
+      <div class="text-xs text-slate-400 mt-0.5">Simulated</div>
+    </div>
+  </div>
+
+  <!-- Live metrics (if running) -->
+  {% if instance.status == 'running' %}
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+    <div class="metric-card">
+      <div class="flex items-center justify-between mb-2">
+        <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide">CPU Usage</div>
+        <span class="text-lg font-bold text-orange-500" id="cpu-val">
+          {% if stats %}{{ stats.cpu_pct }}%{% else %}—{% endif %}
+        </span>
+      </div>
+      <div class="h-2 bg-slate-100 rounded-full">
+        <div class="h-full bg-orange-400 rounded-full transition-all" id="cpu-bar"
+             style="width:{% if stats %}{{ stats.cpu_pct }}{% else %}0{% endif %}%"></div>
+      </div>
+    </div>
+    <div class="metric-card">
+      <div class="flex items-center justify-between mb-2">
+        <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Memory</div>
+        <span class="text-lg font-bold text-sky-500" id="mem-val">
+          {% if stats %}{{ stats.mem_usage_mb }}MB{% else %}—{% endif %}
+        </span>
+      </div>
+      <div class="h-2 bg-slate-100 rounded-full">
+        <div class="h-full bg-sky-400 rounded-full transition-all" id="mem-bar"
+             style="width:{% if stats %}{{ stats.mem_pct }}{% else %}0{% endif %}%"></div>
+      </div>
+      <div class="text-xs text-slate-400 mt-1">
+        {% if stats %}{{ stats.mem_usage_mb }}MB / {{ stats.mem_limit_mb }}MB{% endif %}
+      </div>
+    </div>
+    <div class="metric-card">
+      <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Network I/O</div>
+      <div class="flex items-center justify-between text-sm">
+        <span class="text-slate-500">↓ In</span>
+        <span class="font-mono font-semibold text-emerald-600" id="net-in">
+          {% if stats %}{{ stats.net_in_mb }} MB{% else %}—{% endif %}
+        </span>
+      </div>
+      <div class="flex items-center justify-between text-sm mt-1">
+        <span class="text-slate-500">↑ Out</span>
+        <span class="font-mono font-semibold text-orange-500" id="net-out">
+          {% if stats %}{{ stats.net_out_mb }} MB{% else %}—{% endif %}
+        </span>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Tabs -->
+  <div class="card overflow-hidden">
+    <div class="flex border-b border-slate-200 bg-slate-50">
+      {% for tab in ['logs', 'terminal', 'details'] %}
+      <button @click="activeTab='{{ tab }}'"
+              :class="activeTab==='{{ tab }}' ? 'border-b-2 border-orange-500 text-orange-600 bg-white' : 'text-slate-500 hover:text-slate-700'"
+              class="px-5 py-3 text-sm font-medium transition-colors capitalize">
+        {{ tab }}
+      </button>
+      {% endfor %}
+    </div>
+
+    <!-- Logs tab -->
+    <div x-show="activeTab==='logs'" class="p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-sm font-semibold text-slate-700">Container Logs</h3>
+        <button @click="refreshLogs()" class="btn-secondary text-xs py-1">Refresh</button>
+      </div>
+      <pre id="log-output"
+           class="bg-slate-900 text-emerald-400 text-xs font-mono p-4 rounded-lg overflow-auto max-h-96 leading-relaxed">{{ logs or 'No logs available.' }}</pre>
+    </div>
+
+    <!-- Terminal tab -->
+    <div x-show="activeTab==='terminal'" class="p-4">
+      {% if instance.status == 'running' %}
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-sm font-semibold text-slate-700">Web Terminal</h3>
+        <div class="flex items-center gap-2">
+          <span class="status-dot pulse bg-emerald-400"></span>
+          <span class="text-xs text-slate-500">Connected to {{ instance.name }}</span>
+          <button @click="reconnectTerminal()" class="btn-secondary text-xs py-1">Reconnect</button>
+        </div>
+      </div>
+      <div id="terminal-container" class="rounded-lg overflow-hidden border border-slate-700"
+           style="height: 420px; background: #1a1a2e;"></div>
+      {% else %}
+      <div class="py-12 text-center">
+        <svg class="w-12 h-12 text-slate-300 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+        </svg>
+        <p class="text-slate-400 text-sm">Instance must be running to connect</p>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Details tab -->
+    <div x-show="activeTab==='details'" class="p-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <h3 class="text-sm font-semibold text-slate-700 mb-3">Instance Details</h3>
+          <dl class="space-y-2">
+            {% for label, value in [
+              ('Instance ID', instance.id),
+              ('Name', instance.name),
+              ('Status', instance.status),
+              ('Instance Type', instance.instance_type),
+              ('vCPU', specs.vcpu|string),
+              ('Memory', specs.memory),
+            ] %}
+            <div class="flex">
+              <dt class="text-xs text-slate-400 w-32">{{ label }}</dt>
+              <dd class="text-xs font-mono text-slate-700 flex-1">{{ value }}</dd>
+            </div>
+            {% endfor %}
+          </dl>
+        </div>
+        <div>
+          <h3 class="text-sm font-semibold text-slate-700 mb-3">Network & Timestamps</h3>
+          <dl class="space-y-2">
+            {% for label, value in [
+              ('Private IP', instance.private_ip or '—'),
+              ('Public IP', instance.public_ip or '—'),
+              ('Key Pair', instance.key_pair or '—'),
+              ('Created', instance.created_at.strftime('%Y-%m-%d %H:%M:%S')),
+              ('Launched', instance.launched_at.strftime('%Y-%m-%d %H:%M:%S') if instance.launched_at else '—'),
+              ('Container ID', (instance.container_id or '—')[:20] + '...'),
+            ] %}
+            <div class="flex">
+              <dt class="text-xs text-slate-400 w-32">{{ label }}</dt>
+              <dd class="text-xs font-mono text-slate-700 flex-1 break-all">{{ value }}</dd>
+            </div>
+            {% endfor %}
+          </dl>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const INSTANCE_ID = '{{ instance.id }}';
+let INSTANCE_STATUS = '{{ instance.status }}';
+
+function instanceApp() {
+  return {
+    activeTab: 'logs',
+    term: null,
+    ws: null,
+    currentStatus: INSTANCE_STATUS,
+    pollTimer: null,
+
+    init() {
+      if (INSTANCE_STATUS === 'pending') {
+        this.startPolling();
+      } else if (INSTANCE_STATUS === 'running') {
+        setInterval(() => this.refreshStats(), 5000);
+      }
+      this.$watch('activeTab', (tab) => {
+        if (tab === 'terminal' && this.currentStatus === 'running') {
+          this.$nextTick(() => this.initTerminal());
+        }
+      });
+    },
+
+    startPolling() {
+      this.pollTimer = setInterval(async () => {
+        try {
+          const d = await fetch(`/compute/api/instances/${INSTANCE_ID}/status`).then(r => r.json());
+          this.currentStatus = d.status;
+          if (d.status !== 'pending') {
+            clearInterval(this.pollTimer);
+            // Reload full page to get fresh stats/logs/buttons
+            location.reload();
+          }
+        } catch(e) {}
+      }, 3000);
+    },
+
+    initTerminal() {
+      if (this.ws) { try { this.ws.close(); } catch(e) {} this.ws = null; }
+      const container = document.getElementById('terminal-container');
+      if (!container) return;
+      if (this.term) { try { this.term.dispose(); } catch(e) {} this.term = null; }
+
+      this.term = new Terminal({
+        theme: { background: '#0d1117', foreground: '#c9d1d9', cursor: '#f97316',
+                 selectionBackground: '#264f78' },
+        fontSize: 14,
+        fontFamily: "'Cascadia Code', 'JetBrains Mono', 'Fira Code', monospace",
+        cursorBlink: true,
+        rows: 26, cols: 120,
+        convertEol: true,
+      });
+
+      // Load FitAddon if available (CDN loaded)
+      let fitAddon = null;
+      try {
+        fitAddon = new FitAddon.FitAddon();
+        this.term.loadAddon(fitAddon);
+      } catch(e) {
+        console.warn('FitAddon not available, using fixed size terminal');
+      }
+
+      this.term.open(container);
+
+      if (fitAddon) {
+        setTimeout(() => { try { fitAddon.fit(); } catch(e) {} }, 100);
+        window.addEventListener('resize', () => { try { fitAddon.fit(); } catch(e) {} });
+      }
+
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      this.ws = new WebSocket(`${proto}//${location.host}/ws/terminal/${INSTANCE_ID}`);
+      this.ws.binaryType = 'arraybuffer';
+
+      this.ws.onopen = () => {
+        this.term.write('\r\n\x1b[32mConnected. Starting shell...\x1b[0m\r\n');
+      };
+      this.ws.onmessage = (e) => {
+        if (e.data instanceof ArrayBuffer) {
+          this.term.write(new Uint8Array(e.data));
+        } else {
+          this.term.write(e.data);
+        }
+      };
+      this.ws.onclose = () => this.term.write('\r\n\x1b[31m[Connection closed]\x1b[0m\r\n');
+      this.ws.onerror = (e) => this.term.write('\r\n\x1b[31m[WebSocket error — check server logs]\x1b[0m\r\n');
+
+      this.term.onData(data => {
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.ws.send(new TextEncoder().encode(data));
+        }
+      });
+    },
+
+    reconnectTerminal() { this.initTerminal(); },
+
+    async stopInstance() {
+      if (!confirm('Stop this instance?')) return;
+      try {
+        await apiCall('POST', `/compute/api/instances/${INSTANCE_ID}/stop`);
+        showToast('Stopping instance...', 'success');
+        setTimeout(() => location.reload(), 1500);
+      } catch(e) { showToast(e.message, 'error'); }
+    },
+
+    async startInstance() {
+      try {
+        await apiCall('POST', `/compute/api/instances/${INSTANCE_ID}/start`);
+        showToast('Starting instance...', 'success');
+        setTimeout(() => location.reload(), 1500);
+      } catch(e) { showToast(e.message, 'error'); }
+    },
+
+    async terminateInstance() {
+      if (!confirm('Permanently terminate this instance? This cannot be undone.')) return;
+      try {
+        await apiCall('DELETE', `/compute/api/instances/${INSTANCE_ID}`);
+        showToast('Instance terminated', 'success');
+        setTimeout(() => { window.location.href = '/compute'; }, 1000);
+      } catch(e) { showToast(e.message, 'error'); }
+    },
+
+    async refreshStats() {
+      try {
+        const s = await fetch(`/compute/api/instances/${INSTANCE_ID}/stats`).then(r => r.json());
+        if (s.cpu_pct !== undefined) {
+          document.getElementById('cpu-val').textContent = s.cpu_pct + '%';
+          document.getElementById('cpu-bar').style.width = s.cpu_pct + '%';
+          document.getElementById('mem-val').textContent = s.mem_usage_mb + 'MB';
+          document.getElementById('mem-bar').style.width = s.mem_pct + '%';
+          document.getElementById('net-in').textContent = s.net_in_mb + ' MB';
+          document.getElementById('net-out').textContent = s.net_out_mb + ' MB';
+        }
+      } catch(e) {}
+    },
+
+    async refreshLogs() {
+      try {
+        const d = await fetch(`/compute/api/instances/${INSTANCE_ID}/logs?lines=100`).then(r=>r.json());
+        document.getElementById('log-output').textContent = d.logs || 'No logs.';
+      } catch(e) {}
+    },
+  }
+}
+</script>
+{% endblock %}

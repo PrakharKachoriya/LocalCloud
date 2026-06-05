@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Parameter Store{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">Parameter Store</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showCreate: false,
+  showValue: false, viewName: '', viewValue: '', viewLoading: false,
+  pname: '', pvalue: '', ptype: 'String', pdesc: '',
+  async create() {
+    try {
+      await apiCall('POST', '/paramstore/api/parameters', {name: this.pname, value: this.pvalue, param_type: this.ptype, description: this.pdesc});
+      showToast('Parameter saved'); location.reload();
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async viewParam(name) {
+    this.viewName = name; this.viewValue = ''; this.viewLoading = true; this.showValue = true;
+    try {
+      const enc = name.replace(/^\//,'');
+      const d = await apiCall('GET', '/paramstore/api/value/' + enc);
+      this.viewValue = d.value; this.viewLoading = false;
+    } catch(e) { this.viewValue = 'Error: ' + e.message; this.viewLoading = false; }
+  },
+  async del(name) {
+    if (!confirm('Delete parameter ' + name + '?')) return;
+    try {
+      const enc = name.replace(/^\//,'');
+      await apiCall('DELETE', '/paramstore/api/parameters/' + enc);
+      showToast('Deleted'); location.reload();
+    } catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">Parameter Store</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Hierarchical config storage — use /app/env/key naming convention</p>
+    </div>
+    <button @click="showCreate=true" class="btn-primary">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Add Parameter
+    </button>
+  </div>
+
+  <div class="card overflow-hidden">
+    {% if params %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Name</th>
+          <th class="th">Type</th>
+          <th class="th">Value</th>
+          <th class="th">Version</th>
+          <th class="th">Updated</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in params %}
+        <tr class="table-row">
+          <td class="td font-mono text-sm text-slate-700">{{ p.name }}</td>
+          <td class="td">
+            {% if p.param_type == 'SecureString' %}
+            <span class="badge bg-amber-50 text-amber-700 text-xs">🔒 SecureString</span>
+            {% elif p.param_type == 'StringList' %}
+            <span class="badge bg-blue-50 text-blue-700 text-xs">StringList</span>
+            {% else %}
+            <span class="badge bg-slate-100 text-slate-600 text-xs">String</span>
+            {% endif %}
+          </td>
+          <td class="td font-mono text-xs text-slate-500">
+            {% if p.param_type == 'SecureString' %}
+            <span class="text-slate-400">••••••••</span>
+            {% else %}
+            {{ p.value[:40] }}{% if p.value|length > 40 %}…{% endif %}
+            {% endif %}
+          </td>
+          <td class="td text-slate-600 text-sm">v{{ p.version }}</td>
+          <td class="td text-slate-500 text-sm">{{ p.updated_at.strftime('%Y-%m-%d %H:%M') if p.updated_at else '—' }}</td>
+          <td class="td">
+            <div class="flex gap-2">
+              <button @click="viewParam('{{ p.name }}')" class="btn-secondary" style="padding:4px 10px;font-size:12px;">View</button>
+              <button @click="del('{{ p.name }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-12 text-center text-slate-400">
+      <svg class="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+      <p class="font-medium">No parameters yet</p>
+      <p class="text-sm mt-1">Store config, API keys, and connection strings</p>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Create Modal -->
+  <div x-cloak x-show="showCreate" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showCreate=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Add Parameter</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Name *</label>
+          <input x-model="pname" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="/app/prod/database_url"/>
+          <p class="text-xs text-slate-400 mt-1">Use hierarchical path format: /app/environment/key</p>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Type</label>
+          <select x-model="ptype" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+            <option value="String">String</option>
+            <option value="SecureString">SecureString (encrypted)</option>
+            <option value="StringList">StringList (comma-separated)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Value *</label>
+          <textarea x-model="pvalue" rows="3" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="parameter value…"></textarea>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Description</label>
+          <input x-model="pdesc" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Optional description"/>
+        </div>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="create()" class="btn-primary flex-1">Save Parameter</button>
+        <button @click="showCreate=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- View Value Modal -->
+  <div x-cloak x-show="showValue" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showValue=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-1">Parameter Value</h2>
+      <p class="font-mono text-sm text-slate-500 mb-4" x-text="viewName"></p>
+      <div class="bg-slate-50 rounded-lg p-4 font-mono text-sm text-slate-800 min-h-16">
+        <template x-if="viewLoading"><div class="text-slate-400">Loading…</div></template>
+        <template x-if="!viewLoading"><div x-text="viewValue" class="whitespace-pre-wrap break-all"></div></template>
+      </div>
+      <div class="flex justify-end mt-4">
+        <button @click="showValue=false" class="btn-secondary">Close</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% block title %}{{ table.name }} — DynamoDB{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/dynamodb" class="hover:text-slate-700">DynamoDB</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ table.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  tab: 'items',
+  showPut: false, showQuery: false, showScan: false,
+  putJson: '{}',
+  queryPk: '', querySk: '',
+  scanAttr: '', scanVal: '',
+  items: [],
+  queryResult: null,
+  scanResult: null,
+  async loadItems() {
+    const r = await fetch('/dynamodb/api/tables/{{ table.id }}/items');
+    const d = await r.json();
+    this.items = d.items;
+  },
+  async putItem() {
+    try {
+      const item = JSON.parse(this.putJson);
+      await apiCall('POST', '/dynamodb/api/tables/{{ table.id }}/items', {item});
+      showToast('Item saved'); this.showPut=false; await this.loadItems();
+    } catch(e) { showToast(e.message || 'Invalid JSON', 'error'); }
+  },
+  async deleteItem(pk, sk) {
+    if (!confirm('Delete item?')) return;
+    try { await apiCall('POST', '/dynamodb/api/tables/{{ table.id }}/delete-item', {pk_value: pk, sk_value: sk||null}); showToast('Deleted'); await this.loadItems(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async runQuery() {
+    try {
+      const r = await apiCall('POST', '/dynamodb/api/tables/{{ table.id }}/query',
+        {pk_value: this.queryPk, sk_prefix: this.querySk || null});
+      this.queryResult = r;
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async runScan() {
+    try {
+      const r = await apiCall('POST', '/dynamodb/api/tables/{{ table.id }}/scan',
+        {filter_attr: this.scanAttr||null, filter_value: this.scanVal||null});
+      this.scanResult = r;
+    } catch(e) { showToast(e.message, 'error'); }
+  }
+}" x-init="loadItems()" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ table.name }}</h1>
+      <p class="text-sm text-slate-500 mt-0.5">{{ table.item_count }} items · {{ table.billing_mode.replace('_',' ') }}</p>
+    </div>
+    <div class="flex gap-3">
+      <button @click="showScan=true" class="btn-secondary">Scan</button>
+      <button @click="showQuery=true" class="btn-secondary">Query</button>
+      <button @click="putJson='{\\n  &quot;{{ table.partition_key }}&quot;: &quot;value&quot;\\n}'; showPut=true" class="btn-primary">Put Item</button>
+    </div>
+  </div>
+
+  <!-- Table info -->
+  <div class="card p-5 grid grid-cols-4 gap-4 text-sm">
+    <div><div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Partition Key</div>
+      <div class="font-mono font-semibold text-slate-700">{{ table.partition_key }} <span class="text-slate-400 font-normal">({{ table.partition_key_type }})</span></div></div>
+    <div><div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Sort Key</div>
+      <div class="font-mono text-slate-700">{% if table.sort_key %}{{ table.sort_key }} ({{ table.sort_key_type }}){% else %}<span class="text-slate-400">None</span>{% endif %}</div></div>
+    <div><div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Items</div>
+      <div class="font-semibold text-slate-700">{{ table.item_count }}</div></div>
+    <div><div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Status</div>
+      <span class="badge bg-emerald-50 text-emerald-700 text-xs">{{ table.status }}</span></div>
+  </div>
+
+  <!-- Items table -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="font-semibold text-slate-800">Items <span class="text-slate-400 text-sm font-normal">(showing up to 50)</span></h3>
+      <button @click="putJson='{\\n  &quot;{{ table.partition_key }}&quot;: &quot;&quot;\\n}'; showPut=true" class="btn-secondary" style="padding:6px 12px;font-size:12px;">+ Put Item</button>
+    </div>
+    <div x-show="items.length === 0" class="p-8 text-center text-slate-400 text-sm">No items yet — use Put Item to add data.</div>
+    <div x-show="items.length > 0" class="overflow-x-auto">
+      <table class="w-full">
+        <thead class="bg-slate-50 border-b border-slate-100">
+          <tr>
+            <th class="th">{{ table.partition_key }}</th>
+            {% if table.sort_key %}<th class="th">{{ table.sort_key }}</th>{% endif %}
+            <th class="th">Attributes</th>
+            <th class="th">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template x-for="item in items" :key="item.id">
+            <tr class="table-row">
+              <td class="td font-mono text-sm font-semibold text-slate-700" x-text="item.pk"></td>
+              {% if table.sort_key %}<td class="td font-mono text-sm text-slate-600" x-text="item.sk || '—'"></td>{% endif %}
+              <td class="td text-xs text-slate-500 font-mono max-w-xs truncate" x-text="JSON.stringify(item.attributes).slice(0,80) + '…'"></td>
+              <td class="td">
+                <button @click="deleteItem(item.pk, item.sk)" class="btn-danger" style="padding:3px 8px;font-size:11px;">Delete</button>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Put Item Modal -->
+  <div x-cloak x-show="showPut" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showPut=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Put Item</h2>
+      <p class="text-xs text-slate-400 mb-2">Must include partition key <code class="font-mono bg-slate-100 px-1 rounded">{{ table.partition_key }}</code>{% if table.sort_key %} and sort key <code class="font-mono bg-slate-100 px-1 rounded">{{ table.sort_key }}</code>{% endif %}</p>
+      <textarea x-model="putJson" rows="10" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"></textarea>
+      <div class="flex gap-3 mt-4">
+        <button @click="putItem()" class="btn-primary flex-1">Put Item</button>
+        <button @click="showPut=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Query Modal -->
+  <div x-cloak x-show="showQuery" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showQuery=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Query</h2>
+      <div class="space-y-3">
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">{{ table.partition_key }} = *</label>
+          <input x-model="queryPk" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="exact value"/></div>
+        {% if table.sort_key %}
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">{{ table.sort_key }} begins_with (optional)</label>
+          <input x-model="querySk" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="prefix…"/></div>
+        {% endif %}
+      </div>
+      <template x-if="queryResult">
+        <div class="mt-4 bg-slate-50 rounded-lg p-3">
+          <div class="text-sm font-medium text-slate-600 mb-2" x-text="queryResult.count + ' item(s) found'"></div>
+          <pre class="text-xs font-mono text-slate-700 overflow-auto max-h-48" x-text="JSON.stringify(queryResult.items, null, 2)"></pre>
+        </div>
+      </template>
+      <div class="flex gap-3 mt-4">
+        <button @click="runQuery()" class="btn-primary flex-1">Query</button>
+        <button @click="showQuery=false; queryResult=null" class="btn-secondary flex-1">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scan Modal -->
+  <div x-cloak x-show="showScan" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showScan=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Scan Table</h2>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Filter Attribute (optional)</label>
+          <input x-model="scanAttr" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="status"/></div>
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Filter Value</label>
+          <input x-model="scanVal" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="active"/></div>
+      </div>
+      <template x-if="scanResult">
+        <div class="mt-4 bg-slate-50 rounded-lg p-3">
+          <div class="text-sm font-medium text-slate-600 mb-2" x-text="scanResult.count + ' item(s)'"></div>
+          <pre class="text-xs font-mono text-slate-700 overflow-auto max-h-48" x-text="JSON.stringify(scanResult.items, null, 2)"></pre>
+        </div>
+      </template>
+      <div class="flex gap-3 mt-4">
+        <button @click="runScan()" class="btn-primary flex-1">Scan</button>
+        <button @click="showScan=false; scanResult=null" class="btn-secondary flex-1">Close</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}{{ cluster.name }} — ECS Cluster{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/ecs" class="hover:text-slate-700">ECS</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ cluster.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showRun: false, runTaskDefId: '',
+  tasks: [],
+  async init() { await this.refresh(); setInterval(() => this.refresh(), 10000); },
+  async runTask() {
+    try {
+      await apiCall('POST', '/ecs/api/clusters/{{ cluster.id }}/run-task', {task_def_id: this.runTaskDefId});
+      showToast('Task launched!'); this.showRun=false; await this.refresh();
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async stopTask(id) {
+    try { await apiCall('POST', '/ecs/api/tasks/' + id + '/stop'); showToast('Stopping…'); await this.refresh(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async refresh() {
+    const r = await fetch('/ecs/api/clusters/{{ cluster.id }}/tasks');
+    this.tasks = await r.json();
+  }
+}" class="space-y-6" x-init="init()">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ cluster.name }}</h1>
+      <p class="text-sm text-slate-500 mt-0.5">ECS Cluster — auto-refreshes every 10s</p>
+    </div>
+    <button @click="showRun=true" class="btn-primary">Run Task</button>
+  </div>
+
+  <!-- Cluster info -->
+  <div class="card p-5 grid grid-cols-3 gap-4">
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Status</div>
+      <span class="badge bg-emerald-50 text-emerald-700 text-sm">{{ cluster.status }}</span>
+    </div>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Cluster ID</div>
+      <div class="font-mono text-sm text-slate-700">{{ cluster.id }}</div>
+    </div>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Created</div>
+      <div class="text-sm text-slate-700">{{ cluster.created_at.strftime('%Y-%m-%d %H:%M') }}</div>
+    </div>
+  </div>
+
+  <!-- Tasks table -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="font-semibold text-slate-800">Tasks</h3>
+      <div class="flex items-center gap-3">
+        <div class="text-xs text-slate-400 flex items-center gap-1">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block pulse"></span>
+          Auto-refresh 10s
+        </div>
+        <button @click="showRun=true" class="btn-secondary" style="padding:6px 12px;font-size:12px;">Run Task</button>
+      </div>
+    </div>
+    <div x-show="tasks.length === 0" class="p-8 text-center text-slate-400 text-sm">No tasks yet — run a task to launch a container.</div>
+    <table class="w-full" x-show="tasks.length > 0">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Task ID</th>
+          <th class="th">Definition</th>
+          <th class="th">Status</th>
+          <th class="th">Started</th>
+          <th class="th">Stopped</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <template x-for="t in tasks" :key="t.task_id">
+          <tr class="table-row">
+            <td class="td font-mono text-xs text-slate-500" x-text="t.task_id.slice(0,12) + '…'"></td>
+            <td class="td font-mono text-xs text-slate-700" x-text="t.family"></td>
+            <td class="td">
+              <span class="badge text-xs"
+                :class="t.status==='RUNNING' ? 'bg-emerald-50 text-emerald-700' : t.status==='PENDING' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'"
+                x-text="t.status"></span>
+            </td>
+            <td class="td text-slate-500 text-sm" x-text="t.started_at || '—'"></td>
+            <td class="td text-slate-500 text-sm" x-text="t.stopped_at || '—'"></td>
+            <td class="td">
+              <button x-show="t.status === 'RUNNING'" @click="stopTask(t.task_id)"
+                      class="btn-danger" style="padding:4px 10px;font-size:12px;">Stop</button>
+              <span x-show="t.status !== 'RUNNING'" class="text-slate-400 text-xs" x-text="t.stop_code || ''"></span>
+            </td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Run Task Modal -->
+  <div x-cloak x-show="showRun" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showRun=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Run Task on {{ cluster.name }}</h2>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Task Definition</label>
+        <select x-model="runTaskDefId" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+          <option value="">Select…</option>
+          {% for td in task_defs %}
+          {% if td.status == 'ACTIVE' %}
+          <option value="{{ td.id }}">{{ td.family }}:{{ td.revision }} — {{ td.image }}</option>
+          {% endif %}
+          {% endfor %}
+        </select>
+      </div>
+      <div class="flex gap-3 mt-4">
+        <button @click="runTask()" class="btn-primary flex-1">Run</button>
+        <button @click="showRun=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

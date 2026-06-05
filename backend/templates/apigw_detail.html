@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}{{ api.name }} — API Gateway{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/apigateway" class="hover:text-slate-700">API Gateway</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ api.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showRoute: false, showTest: false,
+  method: 'GET', path: '/', intType: 'lambda', intTarget: '',
+  testMethod: 'GET', testPath: '/', testBody: '',
+  testResult: null,
+  async addRoute() {
+    try {
+      await apiCall('POST', '/apigateway/api/gateways/{{ api.id }}/routes',
+        {method: this.method, path: this.path, integration_type: this.intType, integration_target: this.intTarget});
+      showToast('Route added'); location.reload();
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async delRoute(id) {
+    if (!confirm('Delete route?')) return;
+    try { await apiCall('DELETE', '/apigateway/api/routes/' + id); showToast('Deleted'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async testRoute() {
+    const url = '/apigateway/invoke/{{ api.id }}/{{ api.stage }}/' + this.testPath.replace(/^\//,'');
+    try {
+      let body = null;
+      if (this.testBody) { try { body = JSON.parse(this.testBody); } catch { body = this.testBody; } }
+      const opts = {method: this.testMethod, headers: {'Content-Type':'application/json'}};
+      if (body && ['POST','PUT','PATCH'].includes(this.testMethod)) opts.body = JSON.stringify(body);
+      const r = await fetch(url, opts);
+      const d = await r.json();
+      this.testResult = {status: r.status, body: d.body || JSON.stringify(d)};
+    } catch(e) { this.testResult = {status: 0, body: e.message}; }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ api.name }}</h1>
+      <p class="text-sm text-slate-500 mt-0.5">{{ api.description or 'No description' }}</p>
+    </div>
+    <div class="flex gap-3">
+      <button @click="showTest=true" class="btn-secondary">Test Route</button>
+      <button @click="showRoute=true" class="btn-primary">+ Add Route</button>
+    </div>
+  </div>
+
+  <!-- Info card -->
+  <div class="card p-5 grid grid-cols-3 gap-4">
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Stage</div>
+      <div class="font-medium text-slate-700">{{ api.stage }}</div>
+    </div>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Invoke Base URL</div>
+      <div class="font-mono text-xs text-slate-600 break-all">/apigateway/invoke/{{ api.id }}/{{ api.stage }}/</div>
+    </div>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Routes</div>
+      <div class="font-semibold text-slate-700">{{ routes|length }}</div>
+    </div>
+  </div>
+
+  <!-- Routes table -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="font-semibold text-slate-800">Routes</h3>
+      <button @click="showRoute=true" class="btn-secondary" style="padding:6px 12px;font-size:12px;">+ Add Route</button>
+    </div>
+    {% if routes %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Method</th>
+          <th class="th">Path</th>
+          <th class="th">Integration</th>
+          <th class="th">Target</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in routes %}
+        <tr class="table-row">
+          <td class="td">
+            {% set mc = {'GET':'bg-emerald-100 text-emerald-700','POST':'bg-blue-100 text-blue-700','PUT':'bg-amber-100 text-amber-700','DELETE':'bg-red-100 text-red-700','ANY':'bg-purple-100 text-purple-700','PATCH':'bg-cyan-100 text-cyan-700'} %}
+            <span class="badge text-xs font-mono {{ mc.get(r.method, 'bg-slate-100 text-slate-600') }}">{{ r.method }}</span>
+          </td>
+          <td class="td font-mono text-sm text-slate-700">{{ r.path }}</td>
+          <td class="td">
+            {% if r.integration_type == 'lambda' %}
+            <span class="badge bg-orange-50 text-orange-700 text-xs">Lambda</span>
+            {% else %}
+            <span class="badge bg-sky-50 text-sky-700 text-xs">HTTP</span>
+            {% endif %}
+          </td>
+          <td class="td font-mono text-xs text-slate-500">{{ r.integration_target[:30] }}{% if r.integration_target|length > 30 %}…{% endif %}</td>
+          <td class="td">
+            <button @click="delRoute('{{ r.id }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-8 text-center text-slate-400 text-sm">No routes yet — add a route to expose your Lambda function or HTTP backend.</div>
+    {% endif %}
+  </div>
+
+  <!-- Add Route Modal -->
+  <div x-cloak x-show="showRoute" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showRoute=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Add Route</h2>
+      <div class="space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Method</label>
+            <select x-model="method" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+              <option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option><option>PATCH</option><option>ANY</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Path</label>
+            <input x-model="path" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="/users/{id}"/>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Integration Type</label>
+          <select x-model="intType" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+            <option value="lambda">Lambda Function</option>
+            <option value="http">HTTP/HTTPS Endpoint</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Integration Target</label>
+          <input x-model="intTarget" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                 :placeholder="intType === 'lambda' ? 'Lambda function ID (fn-abc123)' : 'https://backend-url.local'"/>
+          <p class="text-xs text-slate-400 mt-1" x-show="intType === 'lambda'">Find function IDs on the Lambda page</p>
+        </div>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="addRoute()" class="btn-primary flex-1">Add Route</button>
+        <button @click="showRoute=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Test Modal -->
+  <div x-cloak x-show="showTest" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showTest=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Test Route</h2>
+      <div class="space-y-4">
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Method</label>
+            <select x-model="testMethod" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+              <option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option>
+            </select>
+          </div>
+          <div class="col-span-2">
+            <label class="block text-sm font-medium text-slate-700 mb-1">Path</label>
+            <input x-model="testPath" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="/users/123"/>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Body (JSON, optional)</label>
+          <textarea x-model="testBody" rows="3" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder='{"key": "value"}'></textarea>
+        </div>
+        <template x-if="testResult">
+          <div class="bg-slate-50 rounded-lg p-3">
+            <div class="flex items-center gap-2 mb-2">
+              <span class="text-sm font-medium text-slate-600">Status:</span>
+              <span class="badge text-xs" :class="testResult.status < 300 ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'" x-text="testResult.status"></span>
+            </div>
+            <pre class="text-xs font-mono text-slate-700 whitespace-pre-wrap overflow-auto max-h-40" x-text="testResult.body"></pre>
+          </div>
+        </template>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="testRoute()" class="btn-primary flex-1">Send Request</button>
+        <button @click="showTest=false; testResult=null" class="btn-secondary flex-1">Close</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

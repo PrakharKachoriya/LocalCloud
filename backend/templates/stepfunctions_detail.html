@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}{{ sm.name }} — Step Functions{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/stepfunctions" class="hover:text-slate-700">Step Functions</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ sm.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showStart: false, execInput: '{}',
+  async startExec() {
+    try {
+      const r = await apiCall('POST', '/stepfunctions/api/state-machines/{{ sm.id }}/executions', {input_json: this.execInput});
+      showToast('Execution started!'); this.showStart=false;
+      setTimeout(() => location.href='/stepfunctions/executions/' + r.execution_id, 500);
+    } catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ sm.name }}</h1>
+      <p class="text-sm font-mono text-slate-400">arn:lc:states:local-1:000000:stateMachine:{{ sm.name }}</p>
+    </div>
+    <button @click="showStart=true" class="btn-primary">▶ Start Execution</button>
+  </div>
+
+  <div class="grid grid-cols-3 gap-4">
+    <!-- Definition -->
+    <div class="col-span-2 card overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100"><h3 class="font-semibold text-slate-800">State Machine Definition</h3></div>
+      <pre class="bg-slate-900 text-green-400 p-5 text-xs font-mono overflow-auto max-h-96">{{ sm.definition }}</pre>
+    </div>
+
+    <!-- Stats -->
+    <div class="card p-5">
+      <h3 class="font-semibold text-slate-800 mb-4">Summary</h3>
+      {% set total = executions|length %}
+      {% set succeeded = executions|selectattr('status','equalto','SUCCEEDED')|list|length %}
+      {% set failed = executions|selectattr('status','equalto','FAILED')|list|length %}
+      {% set running = executions|selectattr('status','equalto','RUNNING')|list|length %}
+      <dl class="space-y-3 text-sm">
+        <div class="flex justify-between"><dt class="text-slate-500">Total executions</dt><dd class="font-semibold">{{ total }}</dd></div>
+        <div class="flex justify-between"><dt class="text-emerald-600">Succeeded</dt><dd class="font-semibold text-emerald-600">{{ succeeded }}</dd></div>
+        <div class="flex justify-between"><dt class="text-red-500">Failed</dt><dd class="font-semibold text-red-500">{{ failed }}</dd></div>
+        <div class="flex justify-between"><dt class="text-amber-600">Running</dt><dd class="font-semibold text-amber-600">{{ running }}</dd></div>
+      </dl>
+      <div class="mt-5 pt-5 border-t border-slate-100">
+        <button @click="showStart=true" class="btn-primary w-full">▶ Start Execution</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Executions -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100"><h3 class="font-semibold text-slate-800">Executions (last 20)</h3></div>
+    {% if executions %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr><th class="th">Execution ID</th><th class="th">Status</th><th class="th">Current State</th><th class="th">Started</th><th class="th">Duration</th><th class="th">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for ex in executions %}
+        <tr class="table-row">
+          <td class="td font-mono text-xs text-slate-500"><a href="/stepfunctions/executions/{{ ex.id }}" class="text-orange-600 hover:underline">{{ ex.id[:20] }}…</a></td>
+          <td class="td">
+            <span class="badge text-xs
+              {% if ex.status == 'RUNNING' %}bg-amber-50 text-amber-700 pulse
+              {% elif ex.status == 'SUCCEEDED' %}bg-emerald-50 text-emerald-700
+              {% elif ex.status == 'FAILED' %}bg-red-50 text-red-700
+              {% else %}bg-slate-100 text-slate-500{% endif %}">{{ ex.status }}</span>
+          </td>
+          <td class="td font-mono text-xs text-slate-600">{{ ex.current_state or '—' }}</td>
+          <td class="td text-slate-500 text-sm">{{ ex.started_at.strftime('%H:%M:%S') }}</td>
+          <td class="td text-slate-500 text-sm">
+            {% if ex.stopped_at %}{{ ((ex.stopped_at - ex.started_at).total_seconds() | int) }}s
+            {% elif ex.status == 'RUNNING' %}<span class="pulse text-amber-600">…</span>
+            {% else %}—{% endif %}
+          </td>
+          <td class="td"><a href="/stepfunctions/executions/{{ ex.id }}" class="btn-secondary" style="padding:4px 10px;font-size:12px;">View Logs</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-8 text-center text-slate-400 text-sm">No executions yet.</div>
+    {% endif %}
+  </div>
+
+  <!-- Start Modal -->
+  <div x-cloak x-show="showStart" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showStart=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Start Execution</h2>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Input (JSON)</label>
+        <textarea x-model="execInput" rows="6" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="{}"></textarea>
+      </div>
+      <div class="flex gap-3 mt-4">
+        <button @click="startExec()" class="btn-primary flex-1">▶ Start</button>
+        <button @click="showStart=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

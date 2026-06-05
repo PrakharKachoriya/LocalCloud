@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}Load Balancers{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">Load Balancers</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="lbApp()" class="space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">Load Balancers</h1>
+      <p class="text-sm text-slate-500 mt-0.5">nginx-powered Layer-7 load balancers</p>
+    </div>
+    <button @click="showCreate=true" class="btn-primary">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+      </svg>
+      Create Load Balancer
+    </button>
+  </div>
+
+  <!-- LB list -->
+  {% if lbs %}
+  <div class="card overflow-hidden">
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-200">
+        <tr>
+          <th class="th">Name</th>
+          <th class="th">Status</th>
+          <th class="th">Algorithm</th>
+          <th class="th">Port</th>
+          <th class="th">Targets</th>
+          <th class="th">DNS Name</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for lb in lbs %}
+        <tr class="table-row">
+          <td class="td">
+            <a href="/loadbalancer/{{ lb.id }}" class="font-medium text-orange-600 hover:underline">{{ lb.name }}</a>
+          </td>
+          <td class="td">
+            <span class="badge {% if lb.status == 'active' %}bg-emerald-100 text-emerald-700
+              {% elif lb.status == 'provisioning' %}bg-amber-100 text-amber-700
+              {% elif lb.status == 'error' %}bg-red-100 text-red-700
+              {% else %}bg-slate-100 text-slate-600{% endif %}">
+              {% if lb.status == 'provisioning' %}<span class="pulse status-dot bg-amber-500"></span>{% endif %}
+              {{ lb.status }}
+            </span>
+          </td>
+          <td class="td font-mono text-xs">{{ lb.algorithm.replace('_', '-') }}</td>
+          <td class="td">
+            {% if lb.host_port %}
+            <a href="http://localhost:{{ lb.host_port }}" target="_blank"
+               class="font-mono text-xs text-blue-600 hover:underline">:{{ lb.host_port }}</a>
+            {% else %}—{% endif %}
+          </td>
+          <td class="td">{{ (lb.target_instance_ids or [])|length }} instance(s)</td>
+          <td class="td font-mono text-xs text-slate-500">{{ lb.dns_name }}</td>
+          <td class="td">
+            <button @click="deleteLb('{{ lb.id }}','{{ lb.name }}')"
+                    class="text-xs text-red-600 hover:text-red-700 font-medium">Delete</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="card p-12 text-center">
+    <div class="text-4xl mb-3">⚖️</div>
+    <div class="text-slate-500 text-sm">No load balancers yet. Create one to distribute traffic across instances.</div>
+  </div>
+  {% endif %}
+
+  <!-- Concept card -->
+  <div class="card p-5 bg-sky-50 border-sky-200">
+    <div class="flex items-start gap-3">
+      <svg class="w-5 h-5 text-sky-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+      </svg>
+      <div class="text-sm text-sky-800">
+        <strong>How it works:</strong> Each load balancer runs an <code class="bg-sky-100 px-1 rounded font-mono text-xs">nginx:alpine</code>
+        container with a generated config. Traffic hits <code class="bg-sky-100 px-1 rounded font-mono text-xs">localhost:&lt;port&gt;</code>
+        and nginx proxies to your target instance IPs using the chosen algorithm.
+        In real AWS, ALB/NLB are managed services — here you can see the nginx config directly.
+      </div>
+    </div>
+  </div>
+
+  <!-- Create modal -->
+  <div x-show="showCreate" x-cloak class="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-lg p-6" @click.stop>
+      <h2 class="text-lg font-semibold text-slate-800 mb-4">Create Load Balancer</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Name</label>
+          <input x-model="form.name" type="text" placeholder="my-load-balancer"
+                 class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Algorithm</label>
+          <select x-model="form.algorithm"
+                  class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400">
+            <option value="round_robin">Round Robin — equal distribution</option>
+            <option value="least_conn">Least Connections — fewest active connections first</option>
+            <option value="ip_hash">IP Hash — same client always hits same backend</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">VPC</label>
+          <select x-model="form.vpc_id"
+                  class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400">
+            {% for vpc in vpcs %}
+            <option value="{{ vpc.id }}">{{ vpc.name }}{% if vpc.is_default %} (default){% endif %}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Target Instances (running)</label>
+          {% if instances %}
+          <div class="space-y-1.5 max-h-40 overflow-y-auto border border-slate-200 rounded-lg p-2">
+            {% for inst in instances %}
+            <label class="flex items-center gap-2 cursor-pointer hover:bg-slate-50 rounded p-1">
+              <input type="checkbox" :value="'{{ inst.id }}'" x-model="form.target_instance_ids"
+                     class="rounded text-orange-500"/>
+              <span class="text-sm">{{ inst.name }}</span>
+              <span class="text-xs text-slate-400 font-mono">{{ inst.private_ip }}</span>
+            </label>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="text-sm text-slate-400 border border-slate-200 rounded-lg p-3">
+            No running instances. Launch instances first.
+          </p>
+          {% endif %}
+        </div>
+      </div>
+      <div class="flex justify-end gap-3 mt-6">
+        <button @click="showCreate=false" class="btn-secondary">Cancel</button>
+        <button @click="createLb()" :disabled="!form.name || submitting" class="btn-primary"
+                :class="(!form.name||submitting)?'opacity-50 cursor-not-allowed':''">
+          <span x-text="submitting?'Creating...':'Create LB'"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function lbApp() {
+  return {
+    showCreate: false,
+    submitting: false,
+    form: {
+      name: '', algorithm: 'round_robin',
+      vpc_id: '{{ vpcs[0].id if vpcs else "" }}',
+      target_instance_ids: [], scheme: 'internet-facing'
+    },
+    async createLb() {
+      this.submitting = true;
+      try {
+        const data = await apiCall('POST', '/loadbalancer/api/lbs', this.form);
+        showToast('Load balancer provisioning — redirecting...', 'info');
+        setTimeout(() => { window.location.href = '/loadbalancer/' + data.lb_id; }, 800);
+      } catch(e) {
+        showToast('Error: ' + e.message, 'error');
+        this.submitting = false;
+      }
+    },
+    async deleteLb(id, name) {
+      if (!confirm(`Delete load balancer "${name}"?`)) return;
+      try {
+        await apiCall('DELETE', `/loadbalancer/api/lbs/${id}`);
+        showToast('Load balancer deleted');
+        setTimeout(() => location.reload(), 800);
+      } catch(e) {
+        showToast('Error: ' + e.message, 'error');
+      }
+    }
+  }
+}
+</script>
+{% endblock %}

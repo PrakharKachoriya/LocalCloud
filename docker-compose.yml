@@ -1,0 +1,23 @@
+services:
+  localcloud:
+    build: .
+    container_name: localcloud
+    ports:
+      - "8080:8080"
+    volumes:
+      # Persist SQLite DB and all service data
+      - ./data:/app/data
+      # Give LocalCloud access to the host Docker daemon so it can
+      # spin up Lambda / EC2 / ECS / ElastiCache / RDS containers
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      # Tells LocalCloud which HOST path maps to /app/data so Docker
+      # bind-mounts (e.g. for Lambda handlers) point at the right location
+      HOST_DATA_DIR: "${HOST_DATA_DIR:-${PWD}/data}"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s

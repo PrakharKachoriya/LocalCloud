@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}ECS{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">ECS (Elastic Container Service)</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showCluster: false, showTaskDef: false, showRun: false,
+  clusterName: '',
+  tdFamily: '', tdImage: '', tdCpu: '256', tdMemory: '512', tdCommand: '', tdEnv: '',
+  runClusterId: '', runTaskDefId: '',
+  async createCluster() {
+    try { await apiCall('POST', '/ecs/api/clusters', {name: this.clusterName}); showToast('Cluster created'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async delCluster(id, name) {
+    if (!confirm('Delete cluster ' + name + '?')) return;
+    try { await apiCall('DELETE', '/ecs/api/clusters/' + id); showToast('Deleted'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async registerTaskDef() {
+    const cmd = this.tdCommand ? this.tdCommand.split(',').map(s=>s.trim()) : [];
+    const env = {};
+    this.tdEnv.split('\n').forEach(l => { const [k,...v] = l.split('='); if(k.trim()) env[k.trim()] = v.join('='); });
+    try {
+      await apiCall('POST', '/ecs/api/task-definitions', {family: this.tdFamily, image: this.tdImage, cpu: this.tdCpu, memory: this.tdMemory, command: cmd, env_vars: env});
+      showToast('Task definition registered'); location.reload();
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  openRun(clusterId) { this.runClusterId = clusterId; this.showRun = true; },
+  async runTask() {
+    try { await apiCall('POST', '/ecs/api/clusters/' + this.runClusterId + '/run-task', {task_def_id: this.runTaskDefId}); showToast('Task launched!'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">ECS — Elastic Container Service</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Run containerized tasks with task definitions and clusters</p>
+    </div>
+    <div class="flex gap-3">
+      <button @click="showTaskDef=true" class="btn-secondary">Register Task Def</button>
+      <button @click="showCluster=true" class="btn-primary">Create Cluster</button>
+    </div>
+  </div>
+
+  <!-- Clusters -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="font-semibold text-slate-800">Clusters</h3>
+      <button @click="showCluster=true" class="btn-secondary" style="padding:6px 12px;font-size:12px;">+ New</button>
+    </div>
+    {% if cluster_data %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Name</th>
+          <th class="th">Status</th>
+          <th class="th">Running Tasks</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in cluster_data %}
+        <tr class="table-row">
+          <td class="td font-semibold">
+            <a href="/ecs/clusters/{{ item.cluster.id }}" class="text-orange-600 hover:underline">{{ item.cluster.name }}</a>
+          </td>
+          <td class="td"><span class="badge bg-emerald-50 text-emerald-700 text-xs">{{ item.cluster.status }}</span></td>
+          <td class="td text-slate-600">{{ item.running_tasks }}</td>
+          <td class="td">
+            <div class="flex gap-2">
+              <button @click="openRun('{{ item.cluster.id }}')" class="btn-primary" style="padding:4px 10px;font-size:12px;">Run Task</button>
+              <a href="/ecs/clusters/{{ item.cluster.id }}" class="btn-secondary" style="padding:4px 10px;font-size:12px;">View</a>
+              <button @click="delCluster('{{ item.cluster.id }}', '{{ item.cluster.name }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-8 text-center text-slate-400 text-sm">No clusters yet — create one to run tasks.</div>
+    {% endif %}
+  </div>
+
+  <!-- Task Definitions -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="font-semibold text-slate-800">Task Definitions</h3>
+      <button @click="showTaskDef=true" class="btn-secondary" style="padding:6px 12px;font-size:12px;">Register</button>
+    </div>
+    {% if task_defs %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Family : Revision</th>
+          <th class="th">Image</th>
+          <th class="th">CPU / Memory</th>
+          <th class="th">Status</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for td in task_defs %}
+        <tr class="table-row">
+          <td class="td font-mono text-sm font-semibold text-slate-700">{{ td.family }}:{{ td.revision }}</td>
+          <td class="td font-mono text-xs text-slate-500">{{ td.image }}</td>
+          <td class="td text-slate-600 text-sm">{{ td.cpu }} / {{ td.memory }}MB</td>
+          <td class="td">
+            {% if td.status == 'ACTIVE' %}
+            <span class="badge bg-emerald-50 text-emerald-700 text-xs">ACTIVE</span>
+            {% else %}
+            <span class="badge bg-slate-100 text-slate-500 text-xs">{{ td.status }}</span>
+            {% endif %}
+          </td>
+          <td class="td">
+            <button onclick="if(confirm('Deregister?')) apiCall('DELETE','/ecs/api/task-definitions/{{ td.id }}').then(()=>{showToast('Deregistered');location.reload()}).catch(e=>showToast(e.message,'error'))"
+                    class="btn-secondary" style="padding:4px 10px;font-size:12px;">Deregister</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-8 text-center text-slate-400 text-sm">No task definitions — register one with a Docker image and configuration.</div>
+    {% endif %}
+  </div>
+
+  <!-- Create Cluster Modal -->
+  <div x-cloak x-show="showCluster" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showCluster=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Create ECS Cluster</h2>
+      <input x-model="clusterName" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="my-cluster"/>
+      <div class="flex gap-3 mt-4">
+        <button @click="createCluster()" class="btn-primary flex-1">Create</button>
+        <button @click="showCluster=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Register Task Def Modal -->
+  <div x-cloak x-show="showTaskDef" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showTaskDef=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Register Task Definition</h2>
+      <div class="space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Family *</label>
+            <input x-model="tdFamily" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="my-app"/>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Image *</label>
+            <input x-model="tdImage" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="nginx:alpine"/>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">CPU (units)</label>
+            <select x-model="tdCpu" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+              <option value="256">256 (0.25 vCPU)</option>
+              <option value="512">512 (0.5 vCPU)</option>
+              <option value="1024">1024 (1 vCPU)</option>
+              <option value="2048">2048 (2 vCPU)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Memory (MB)</label>
+            <select x-model="tdMemory" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+              <option value="512">512 MB</option>
+              <option value="1024">1024 MB</option>
+              <option value="2048">2048 MB</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Command (comma-separated, optional)</label>
+          <input x-model="tdCommand" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="python, app.py"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Environment Variables (KEY=VALUE, one per line)</label>
+          <textarea x-model="tdEnv" rows="3" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="PORT=8080&#10;DEBUG=true"></textarea>
+        </div>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="registerTaskDef()" class="btn-primary flex-1">Register</button>
+        <button @click="showTaskDef=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Run Task Modal -->
+  <div x-cloak x-show="showRun" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showRun=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Run Task</h2>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Task Definition</label>
+        <select x-model="runTaskDefId" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+          <option value="">Select a task definition…</option>
+          {% for td in task_defs %}
+          {% if td.status == 'ACTIVE' %}
+          <option value="{{ td.id }}">{{ td.family }}:{{ td.revision }} — {{ td.image }}</option>
+          {% endif %}
+          {% endfor %}
+        </select>
+      </div>
+      <div class="flex gap-3 mt-4">
+        <button @click="runTask()" class="btn-primary flex-1">Run Task</button>
+        <button @click="showRun=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

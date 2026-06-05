@@ -1,0 +1,279 @@
+{% extends "base.html" %}
+{% block title %}IAM{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">IAM</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  tab: 'users',
+  showUser: false, showGroup: false, showRole: false, showPolicy: false,
+  uUsername: '', uEmail: '',
+  gName: '', gDesc: '',
+  rName: '', rDesc: '',
+  pName: '', pDesc: '',
+  pDoc: '{\n  &quot;Version&quot;: &quot;2012-10-17&quot;,\n  &quot;Statement&quot;: [{\n    &quot;Effect&quot;: &quot;Allow&quot;,\n    &quot;Action&quot;: &quot;*&quot;,\n    &quot;Resource&quot;: &quot;*&quot;\n  }]\n}',
+  createdKey: null,
+  async createUser() {
+    try {
+      const r = await apiCall('POST', '/iam/api/users', {username: this.uUsername, email: this.uEmail});
+      this.createdKey = r; this.showUser = false;
+      showToast('User created — save your secret key!', 'info');
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async delUser(id, name) {
+    if (!confirm('Delete user ' + name + '?')) return;
+    try { await apiCall('DELETE', '/iam/api/users/' + id); showToast('Deleted'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async createGroup() {
+    try { await apiCall('POST', '/iam/api/groups', {name: this.gName, description: this.gDesc}); showToast('Group created'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async createRole() {
+    try { await apiCall('POST', '/iam/api/roles', {name: this.rName, description: this.rDesc}); showToast('Role created'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async createPolicy() {
+    try { await apiCall('POST', '/iam/api/policies', {name: this.pName, description: this.pDesc, policy_document: this.pDoc}); showToast('Policy created'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async delEntity(type, id, name) {
+    if (!confirm('Delete ' + type + ' ' + name + '?')) return;
+    try { await apiCall('DELETE', '/iam/api/' + type + 's/' + id); showToast('Deleted'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">Identity & Access Management</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Users, groups, roles, and policies — the backbone of AWS access control</p>
+    </div>
+    <div class="flex gap-2">
+      <button @click="showUser=true" class="btn-primary" x-show="tab==='users'" x-cloak>+ User</button>
+      <button @click="showGroup=true" class="btn-primary" x-show="tab==='groups'" x-cloak>+ Group</button>
+      <button @click="showRole=true" class="btn-primary" x-show="tab==='roles'" x-cloak>+ Role</button>
+      <button @click="showPolicy=true" class="btn-primary" x-show="tab==='policies'" x-cloak>+ Policy</button>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="flex gap-1 border-b border-slate-200">
+    {% for t, label, count in [('users','Users',users|length),('groups','Groups',groups|length),('roles','Roles',roles|length),('policies','Policies',policies|length)] %}
+    <button @click="tab='{{ t }}'"
+            :class="tab==='{{ t }}' ? 'border-b-2 border-orange-500 text-orange-600 font-medium' : 'text-slate-500 hover:text-slate-700'"
+            class="px-4 py-2 text-sm transition-colors">
+      {{ label }} <span class="ml-1 text-xs opacity-60">({{ count }})</span>
+    </button>
+    {% endfor %}
+  </div>
+
+  <!-- Users tab -->
+  <div x-show="tab==='users'">
+    <div class="card overflow-hidden">
+      {% if users %}
+      <table class="w-full">
+        <thead class="bg-slate-50 border-b border-slate-100">
+          <tr><th class="th">Username</th><th class="th">Email</th><th class="th">Access Key ID</th><th class="th">Status</th><th class="th">Created</th><th class="th">Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for u in users %}
+          <tr class="table-row">
+            <td class="td font-semibold"><a href="/iam/users/{{ u.id }}" class="text-orange-600 hover:underline">{{ u.username }}</a></td>
+            <td class="td text-slate-500 text-sm">{{ u.email or '—' }}</td>
+            <td class="td font-mono text-xs text-slate-600">{{ u.access_key_id }}</td>
+            <td class="td"><span class="badge {% if u.status == 'Active' %}bg-emerald-50 text-emerald-700{% else %}bg-slate-100 text-slate-500{% endif %} text-xs">{{ u.status }}</span></td>
+            <td class="td text-slate-500 text-sm">{{ u.created_at.strftime('%Y-%m-%d') }}</td>
+            <td class="td">
+              <div class="flex gap-2">
+                <a href="/iam/users/{{ u.id }}" class="btn-secondary" style="padding:4px 10px;font-size:12px;">View</a>
+                <button @click="delUser('{{ u.id }}','{{ u.username }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="p-10 text-center text-slate-400 text-sm">No users yet.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Groups tab -->
+  <div x-show="tab==='groups'">
+    <div class="card overflow-hidden">
+      {% if groups %}
+      <table class="w-full">
+        <thead class="bg-slate-50 border-b border-slate-100">
+          <tr><th class="th">Name</th><th class="th">Description</th><th class="th">Created</th><th class="th">Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for g in groups %}
+          <tr class="table-row">
+            <td class="td font-semibold text-slate-800">{{ g.name }}</td>
+            <td class="td text-slate-500 text-sm">{{ g.description or '—' }}</td>
+            <td class="td text-slate-500 text-sm">{{ g.created_at.strftime('%Y-%m-%d') }}</td>
+            <td class="td"><button @click="delEntity('group','{{ g.id }}','{{ g.name }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="p-10 text-center text-slate-400 text-sm">No groups yet.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Roles tab -->
+  <div x-show="tab==='roles'">
+    <div class="card overflow-hidden">
+      {% if roles %}
+      <table class="w-full">
+        <thead class="bg-slate-50 border-b border-slate-100">
+          <tr><th class="th">Name</th><th class="th">Description</th><th class="th">Trust Policy</th><th class="th">Created</th><th class="th">Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for r in roles %}
+          <tr class="table-row">
+            <td class="td font-semibold"><a href="/iam/roles/{{ r.id }}" class="text-orange-600 hover:underline">{{ r.name }}</a></td>
+            <td class="td text-slate-500 text-sm">{{ r.description or '—' }}</td>
+            <td class="td font-mono text-xs text-slate-500">{{ r.trust_policy.get('Service', '') if r.trust_policy else '—' }}</td>
+            <td class="td text-slate-500 text-sm">{{ r.created_at.strftime('%Y-%m-%d') }}</td>
+            <td class="td">
+              <div class="flex gap-2">
+                <a href="/iam/roles/{{ r.id }}" class="btn-secondary" style="padding:4px 10px;font-size:12px;">View</a>
+                <button @click="delEntity('role','{{ r.id }}','{{ r.name }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="p-10 text-center text-slate-400 text-sm">No roles yet.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Policies tab -->
+  <div x-show="tab==='policies'">
+    <div class="card overflow-hidden">
+      {% if policies %}
+      <table class="w-full">
+        <thead class="bg-slate-50 border-b border-slate-100">
+          <tr><th class="th">Name</th><th class="th">Description</th><th class="th">Created</th><th class="th">Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for p in policies %}
+          <tr class="table-row">
+            <td class="td font-semibold text-slate-800">{{ p.name }}</td>
+            <td class="td text-slate-500 text-sm">{{ p.description or '—' }}</td>
+            <td class="td text-slate-500 text-sm">{{ p.created_at.strftime('%Y-%m-%d') }}</td>
+            <td class="td"><button @click="delEntity('policie','{{ p.id }}','{{ p.name }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="p-10 text-center text-slate-400 text-sm">No policies yet.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Key display modal (shown after user creation) -->
+  <div x-cloak x-show="createdKey" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center" @click.self="createdKey=null">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <div class="flex items-center gap-2 mb-4">
+        <svg class="w-6 h-6 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+        <h2 class="text-lg font-bold text-slate-800">Save Your Credentials</h2>
+      </div>
+      <p class="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4">This is the <strong>only time</strong> the secret access key will be shown. Save it now.</p>
+      <dl class="space-y-3 text-sm">
+        <div>
+          <dt class="text-xs text-slate-400 uppercase tracking-wide mb-1">Access Key ID</dt>
+          <dd class="font-mono text-slate-800 bg-slate-100 px-3 py-2 rounded-lg" x-text="createdKey?.access_key_id"></dd>
+        </div>
+        <div>
+          <dt class="text-xs text-slate-400 uppercase tracking-wide mb-1">Secret Access Key</dt>
+          <dd class="font-mono text-slate-800 bg-slate-100 px-3 py-2 rounded-lg break-all" x-text="createdKey?.secret_access_key"></dd>
+        </div>
+      </dl>
+      <button @click="createdKey=null; location.reload()" class="btn-primary w-full mt-5">I've saved my credentials</button>
+    </div>
+  </div>
+
+  <!-- Create User Modal -->
+  <div x-cloak x-show="showUser" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showUser=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Create IAM User</h2>
+      <div class="space-y-3">
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Username *</label>
+          <input x-model="uUsername" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="alice"/></div>
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Email</label>
+          <input x-model="uEmail" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="alice@example.com"/></div>
+      </div>
+      <div class="flex gap-3 mt-5">
+        <button @click="createUser()" class="btn-primary flex-1">Create</button>
+        <button @click="showUser=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Group Modal -->
+  <div x-cloak x-show="showGroup" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showGroup=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Create Group</h2>
+      <div class="space-y-3">
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Name *</label>
+          <input x-model="gName" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="developers"/></div>
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Description</label>
+          <input x-model="gDesc" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"/></div>
+      </div>
+      <div class="flex gap-3 mt-5">
+        <button @click="createGroup()" class="btn-primary flex-1">Create</button>
+        <button @click="showGroup=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Role Modal -->
+  <div x-cloak x-show="showRole" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showRole=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Create Role</h2>
+      <div class="space-y-3">
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Role Name *</label>
+          <input x-model="rName" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="LambdaExecutionRole"/></div>
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Description</label>
+          <input x-model="rDesc" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"/></div>
+      </div>
+      <div class="flex gap-3 mt-5">
+        <button @click="createRole()" class="btn-primary flex-1">Create</button>
+        <button @click="showRole=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Policy Modal -->
+  <div x-cloak x-show="showPolicy" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showPolicy=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Create Policy</h2>
+      <div class="space-y-3">
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Policy Name *</label>
+          <input x-model="pName" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="S3ReadOnly"/></div>
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Description</label>
+          <input x-model="pDesc" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"/></div>
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Policy Document (JSON)</label>
+          <textarea x-model="pDoc" rows="8" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"></textarea></div>
+      </div>
+      <div class="flex gap-3 mt-5">
+        <button @click="createPolicy()" class="btn-primary flex-1">Create</button>
+        <button @click="showPolicy=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

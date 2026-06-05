@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block title %}Cost Explorer{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">Cost Explorer</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{}" class="space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">Cost Explorer</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Simulated AWS billing — tracks compute time, storage, and data transfer costs</p>
+    </div>
+    <div class="text-xs text-slate-400 bg-white border border-slate-200 px-3 py-1.5 rounded-full">
+      Last updated: {{ data.generated_at }}
+    </div>
+  </div>
+
+  <!-- Summary card -->
+  <div class="card p-6">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;align-items:center;">
+      <div>
+        <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Total Cost (All Time)</div>
+        <div style="font-size:2.5rem;font-weight:700;color:#1e293b;">${{ "%.4f"|format(data.grand_total) }}</div>
+      </div>
+      <div>
+        <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Monthly Projection</div>
+        {% if data.monthly_estimate is not none %}
+        <div style="font-size:2rem;font-weight:700;color:#f97316;">${{ "%.2f"|format(data.monthly_estimate) }}<span class="text-slate-400 text-base font-normal">/mo</span></div>
+        {% else %}
+        <div class="text-slate-400 text-lg">No resources yet</div>
+        {% endif %}
+      </div>
+      <div>
+        <div class="text-xs text-slate-400 uppercase tracking-wide mb-2">By Service</div>
+        {% for svc, info in data.breakdown.items() %}
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="width:10px;height:10px;border-radius:50%;background:{{ info.color }};display:inline-block;"></span>
+            <span class="text-xs text-slate-600">{{ svc }}</span>
+          </div>
+          <span class="text-xs font-medium text-slate-700">${{ "%.4f"|format(info.total) }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Bar chart -->
+  <div class="card p-5">
+    <h3 class="font-semibold text-slate-800 mb-4">Cost by Service</h3>
+    <canvas id="costChart" height="80"></canvas>
+  </div>
+
+  <!-- Per-service breakdown tables -->
+  {% for svc, info in data.breakdown.items() %}
+  {% if info.resources %}
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span style="width:12px;height:12px;border-radius:50%;background:{{ info.color }};display:inline-block;"></span>
+        <h3 class="font-semibold text-slate-800">{{ svc }}</h3>
+        <span class="badge bg-slate-100 text-slate-500 text-xs">{{ info.resources|length }} resource{% if info.resources|length != 1 %}s{% endif %}</span>
+      </div>
+      <div class="text-sm font-semibold text-slate-700">${{ "%.4f"|format(info.total) }}</div>
+    </div>
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Name</th>
+          {% if svc == 'EC2' %}
+          <th class="th">Type</th>
+          <th class="th">Hours</th>
+          <th class="th">Status</th>
+          {% elif svc == 'RDS' %}
+          <th class="th">Engine</th>
+          <th class="th">Class</th>
+          <th class="th">Hours</th>
+          <th class="th">Status</th>
+          {% elif svc == 'ELB' %}
+          <th class="th">Hours</th>
+          <th class="th">Status</th>
+          {% elif svc == 'S3' %}
+          <th class="th">Size (GB)</th>
+          {% endif %}
+          <th class="th">Cost</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in info.resources %}
+        <tr class="table-row">
+          <td class="td font-medium text-slate-800">{{ item.name }}</td>
+          {% if svc == 'EC2' %}
+          <td class="td font-mono text-xs text-slate-500">{{ item.type }}</td>
+          <td class="td font-mono text-sm">{{ item.hours }}</td>
+          <td class="td">
+            {% if item.status == 'running' %}
+            <span class="badge bg-emerald-50 text-emerald-700 text-xs">running</span>
+            {% elif item.status == 'stopped' %}
+            <span class="badge bg-slate-100 text-slate-500 text-xs">stopped</span>
+            {% else %}
+            <span class="badge bg-slate-100 text-slate-500 text-xs">{{ item.status }}</span>
+            {% endif %}
+          </td>
+          {% elif svc == 'RDS' %}
+          <td class="td text-slate-500 text-sm">{{ item.engine }}</td>
+          <td class="td font-mono text-xs text-slate-500">{{ item['class'] }}</td>
+          <td class="td font-mono text-sm">{{ item.hours }}</td>
+          <td class="td">
+            {% if item.status == 'available' %}
+            <span class="badge bg-emerald-50 text-emerald-700 text-xs">available</span>
+            {% else %}
+            <span class="badge bg-slate-100 text-slate-500 text-xs">{{ item.status }}</span>
+            {% endif %}
+          </td>
+          {% elif svc == 'ELB' %}
+          <td class="td font-mono text-sm">{{ item.hours }}</td>
+          <td class="td">
+            <span class="badge bg-slate-100 text-slate-500 text-xs">{{ item.status }}</span>
+          </td>
+          {% elif svc == 'S3' %}
+          <td class="td font-mono text-sm">{{ item.size_gb }}</td>
+          {% endif %}
+          <td class="td font-semibold text-slate-700">${{ "%.6f"|format(item.cost) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% endfor %}
+
+  <!-- Concept card -->
+  <div class="card p-4 bg-amber-50 border-amber-200 flex items-start gap-3">
+    <svg class="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+    </svg>
+    <div class="text-sm text-amber-800">
+      <strong>AWS billing model:</strong> Bills by the second (minimum 60s for EC2). LocalCloud bills from
+      <code class="bg-amber-100 px-1 rounded font-mono text-xs">launched_at</code> to
+      <code class="bg-amber-100 px-1 rounded font-mono text-xs">stopped_at</code> or now — same model.
+      Real costs compound fast: a forgotten <strong>db.r5.24xlarge ($13.44/hr)</strong> costs <strong>$9,781/month</strong>.
+      Always set billing alerts in real AWS.
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function() {
+  const breakdown = {{ data.breakdown | tojson }};
+  const labels = Object.keys(breakdown);
+  const values = labels.map(k => breakdown[k].total);
+  const colors = labels.map(k => breakdown[k].color);
+
+  const ctx = document.getElementById('costChart');
+  if (!ctx) return;
+
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Cost ($)',
+        data: values,
+        backgroundColor: colors.map(c => c + 'cc'),
+        borderColor: colors,
+        borderWidth: 2,
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      animation: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: ctx => ' $' + ctx.parsed.x.toFixed(6)
+          }
+        }
+      },
+      scales: {
+        x: {
+          beginAtZero: true,
+          ticks: {
+            font: { size: 11 },
+            color: '#94a3b8',
+            callback: v => '$' + v.toFixed(4),
+          },
+          grid: { color: '#f1f5f9' },
+        },
+        y: {
+          ticks: { font: { size: 12 }, color: '#374151' },
+          grid: { display: false },
+        }
+      }
+    }
+  });
+})();
+</script>
+{% endblock %}

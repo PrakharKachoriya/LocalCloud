@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}SNS Topics{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">SNS Topics</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showCreate: false,
+  name: '', displayName: '',
+  async create() {
+    try {
+      await apiCall('POST', '/sns/api/topics', {name: this.name, display_name: this.displayName});
+      showToast('Topic created'); location.reload();
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async del(id, name) {
+    if (!confirm('Delete topic ' + name + '?')) return;
+    try { await apiCall('DELETE', '/sns/api/topics/' + id); showToast('Deleted'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">SNS Topics</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Pub/Sub messaging — publish once, fan out to all subscribers</p>
+    </div>
+    <button @click="showCreate=true" class="btn-primary">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Create Topic
+    </button>
+  </div>
+
+  <div class="card overflow-hidden">
+    {% if topic_data %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Name</th>
+          <th class="th">ARN</th>
+          <th class="th">Subscriptions</th>
+          <th class="th">Created</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in topic_data %}
+        <tr class="table-row">
+          <td class="td font-semibold text-slate-800">
+            <a href="/sns/{{ item.topic.id }}" class="text-orange-600 hover:underline">{{ item.topic.name }}</a>
+          </td>
+          <td class="td font-mono text-xs text-slate-400">arn:lc:sns:local-1:000000:{{ item.topic.name }}</td>
+          <td class="td">
+            <span class="badge bg-blue-50 text-blue-700 text-xs">{{ item.sub_count }} sub{% if item.sub_count != 1 %}s{% endif %}</span>
+          </td>
+          <td class="td text-slate-500 text-sm">{{ item.topic.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+          <td class="td">
+            <div class="flex gap-2">
+              <a href="/sns/{{ item.topic.id }}" class="btn-secondary" style="padding:4px 10px;font-size:12px;">View</a>
+              <button @click="del('{{ item.topic.id }}', '{{ item.topic.name }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-12 text-center text-slate-400">
+      <svg class="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+      <p class="font-medium">No topics yet</p>
+      <p class="text-sm mt-1">Create a topic to start publishing messages</p>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Create Modal -->
+  <div x-cloak x-show="showCreate" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showCreate=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Create SNS Topic</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Topic Name *</label>
+          <input x-model="name" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="my-notifications"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Display Name</label>
+          <input x-model="displayName" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Optional display name"/>
+        </div>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="create()" class="btn-primary flex-1">Create</button>
+        <button @click="showCreate=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

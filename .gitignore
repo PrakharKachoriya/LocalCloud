@@ -1,0 +1,37 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+
+# Database & runtime data
+data/localcloud.db
+data/lambda/
+data/rds/
+data/sf/
+data/secrets.key
+
+# Keep bucket and nginx config dirs but not contents
+data/buckets/*
+!data/buckets/.gitkeep
+data/nginx_configs/*
+!data/nginx_configs/.gitkeep
+data/dns/*
+!data/dns/.gitkeep
+
+# Logs & test artifacts
+*.log
+.playwright-mcp/
+node_modules/
+
+# Env
+.env
+.env.*
+
+# OS
+.DS_Store
+Thumbs.db

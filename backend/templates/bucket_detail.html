@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}{{ bucket.name }}{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/storage" class="hover:text-orange-500">S3</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ bucket.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="bucketApp()">
+
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ bucket.name }}</h1>
+      <div class="flex items-center gap-3 mt-1 text-xs text-slate-400">
+        <span>Region: <span class="font-mono text-slate-600">{{ bucket.region }}</span></span>
+        <span>·</span>
+        <span class="badge {% if bucket.is_public %}bg-amber-100 text-amber-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+          {% if bucket.is_public %}Public{% else %}Private{% endif %}
+        </span>
+        <span>·</span>
+        <span>{{ objects|length }} objects · {{ total_size }}</span>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <!-- Upload trigger -->
+      <label class="btn-primary cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+        </svg>
+        Upload File
+        <input type="file" class="hidden" multiple @change="uploadFiles($event)"/>
+      </label>
+    </div>
+  </div>
+
+  <!-- Upload progress -->
+  <div x-show="uploading" class="card p-4 mb-4 flex items-center gap-4">
+    <div class="w-5 h-5 border-2 border-orange-500 border-t-transparent rounded-full animate-spin"></div>
+    <span class="text-sm text-slate-600" x-text="uploadMsg"></span>
+  </div>
+
+  <!-- Breadcrumb path -->
+  {% if prefix %}
+  <div class="flex items-center gap-1 text-sm mb-4">
+    <a href="/storage/buckets/{{ bucket.name }}" class="text-orange-500 hover:underline">root</a>
+    {% for part in prefix.split('/') if part %}
+    <span class="text-slate-400">/</span>
+    <span class="text-slate-600">{{ part }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- Objects table -->
+  <div class="card overflow-hidden">
+    {% if objects %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-200">
+        <tr>
+          <th class="th">Key</th>
+          <th class="th">Size</th>
+          <th class="th">Content Type</th>
+          <th class="th">ETag</th>
+          <th class="th">Last Modified</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for obj in objects %}
+        <tr class="table-row">
+          <td class="td">
+            <div class="flex items-center gap-2">
+              <svg class="w-4 h-4 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+              </svg>
+              <span class="font-mono text-xs text-slate-700">{{ obj.key }}</span>
+            </div>
+          </td>
+          <td class="td text-xs font-mono text-slate-500">{{ obj._fmt_size }}</td>
+          <td class="td text-xs text-slate-500">{{ obj.content_type }}</td>
+          <td class="td">
+            <span class="font-mono text-xs text-slate-400 truncate max-w-xs inline-block" title="{{ obj.etag }}">
+              {{ obj.etag[:16] if obj.etag else '—' }}...
+            </span>
+          </td>
+          <td class="td text-xs text-slate-500">{{ obj.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+          <td class="td">
+            <div class="flex items-center gap-2">
+              <a href="/storage/api/buckets/{{ bucket.name }}/download/{{ obj.key }}"
+                 class="text-xs px-2 py-1 bg-sky-100 text-sky-700 hover:bg-sky-200 rounded transition-colors">
+                ↓ Download
+              </a>
+              <button @click="deleteObject('{{ obj.key }}')"
+                      class="text-xs px-2 py-1 bg-red-100 text-red-600 hover:bg-red-200 rounded transition-colors">
+                Delete
+              </button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="py-16 text-center">
+      <svg class="w-12 h-12 text-slate-200 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+      </svg>
+      <p class="text-slate-400 text-sm mb-3">This bucket is empty</p>
+      <label class="btn-primary cursor-pointer">
+        Upload your first file
+        <input type="file" class="hidden" @change="uploadFiles($event)"/>
+      </label>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- S3 concepts explainer -->
+  <div class="mt-5 card p-4 border-l-4 border-sky-400">
+    <h3 class="text-xs font-semibold text-slate-600 mb-2">S3 Concept: ETags</h3>
+    <p class="text-xs text-slate-500">
+      In real S3, ETags are MD5 hashes of object data (for single-part uploads) or a computed hash of part hashes
+      for multipart uploads. They're used for cache validation and conditional requests (If-Match, If-None-Match headers).
+      LocalCloud computes them identically: <code class="bg-slate-100 px-1 rounded">md5(file_content)</code>.
+    </p>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const BUCKET_NAME = '{{ bucket.name }}';
+
+function bucketApp() {
+  return {
+    uploading: false,
+    uploadMsg: '',
+
+    async uploadFiles(e) {
+      const files = [...e.target.files];
+      if (!files.length) return;
+      this.uploading = true;
+
+      for (const file of files) {
+        this.uploadMsg = `Uploading ${file.name}...`;
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('key', file.name);
+        try {
+          const r = await fetch(`/storage/api/buckets/${BUCKET_NAME}/upload`, { method: 'POST', body: fd });
+          if (!r.ok) {
+            const d = await r.json();
+            throw new Error(d.detail);
+          }
+        } catch(err) {
+          showToast(`Failed to upload ${file.name}: ${err.message}`, 'error');
+        }
+      }
+
+      this.uploading = false;
+      showToast(`${files.length} file(s) uploaded!`);
+      setTimeout(() => location.reload(), 500);
+    },
+
+    async deleteObject(key) {
+      if (!confirm(`Delete object "${key}"?`)) return;
+      try {
+        await apiCall('DELETE', `/storage/api/buckets/${BUCKET_NAME}/objects/${encodeURIComponent(key)}`);
+        showToast('Object deleted');
+        setTimeout(() => location.reload(), 500);
+      } catch(e) { showToast(e.message, 'error'); }
+    },
+  }
+}
+</script>
+{% endblock %}

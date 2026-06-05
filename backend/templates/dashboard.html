@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block breadcrumb %}<span class="text-slate-400">LocalCloud</span> <span class="mx-1">/</span> <span class="text-slate-700 font-medium">Dashboard</span>{% endblock %}
+
+{% block content %}
+<div x-data="dashboardApp()" x-init="init()">
+
+  <!-- Page title -->
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">Dashboard</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Overview of your local cloud resources</p>
+    </div>
+    <a href="/compute/launch" class="btn-primary">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+      </svg>
+      Launch Instance
+    </a>
+  </div>
+
+  <!-- Summary Cards -->
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+    <div class="metric-card">
+      <div class="flex items-center justify-between mb-3">
+        <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Running</div>
+        <div class="w-8 h-8 bg-emerald-100 rounded-lg flex items-center justify-center">
+          <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M12 5l7 7-7 7"/>
+          </svg>
+        </div>
+      </div>
+      <div class="text-3xl font-bold text-slate-800">{{ running_count }}</div>
+      <div class="text-xs text-slate-500 mt-1">EC2 Instances</div>
+    </div>
+
+    <div class="metric-card">
+      <div class="flex items-center justify-between mb-3">
+        <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Stopped</div>
+        <div class="w-8 h-8 bg-slate-100 rounded-lg flex items-center justify-center">
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/>
+          </svg>
+        </div>
+      </div>
+      <div class="text-3xl font-bold text-slate-800">{{ stopped_count }}</div>
+      <div class="text-xs text-slate-500 mt-1">EC2 Instances</div>
+    </div>
+
+    <div class="metric-card">
+      <div class="flex items-center justify-between mb-3">
+        <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide">S3 Buckets</div>
+        <div class="w-8 h-8 bg-sky-100 rounded-lg flex items-center justify-center">
+          <svg class="w-4 h-4 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/>
+          </svg>
+        </div>
+      </div>
+      <div class="text-3xl font-bold text-slate-800">{{ bucket_count }}</div>
+      <div class="text-xs text-slate-500 mt-1">{{ object_count }} objects total</div>
+    </div>
+
+    <div class="metric-card">
+      <div class="flex items-center justify-between mb-3">
+        <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide">VPCs</div>
+        <div class="w-8 h-8 bg-violet-100 rounded-lg flex items-center justify-center">
+          <svg class="w-4 h-4 text-violet-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+          </svg>
+        </div>
+      </div>
+      <div class="text-3xl font-bold text-slate-800">{{ vpc_count }}</div>
+      <div class="text-xs text-slate-500 mt-1">Active networks</div>
+    </div>
+  </div>
+
+  <!-- Host Metrics + Charts -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
+
+    <!-- Host CPU/Mem/Disk -->
+    <div class="card p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-sm font-semibold text-slate-700">Host Machine</h2>
+        <span class="text-xs text-slate-400">Live</span>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <div class="flex justify-between text-xs text-slate-500 mb-1">
+            <span>CPU</span>
+            <span x-text="host.cpu_pct + '%'">{{ host.cpu_pct }}%</span>
+          </div>
+          <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
+            <div class="h-full bg-orange-400 rounded-full transition-all duration-500"
+                 :style="`width:${host.cpu_pct}%`" style="width:{{ host.cpu_pct }}%"></div>
+          </div>
+        </div>
+        <div>
+          <div class="flex justify-between text-xs text-slate-500 mb-1">
+            <span>Memory</span>
+            <span x-text="host.mem_used + 'GB / ' + host.mem_total + 'GB'">{{ host.mem_used }}GB / {{ host.mem_total }}GB</span>
+          </div>
+          <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
+            <div class="h-full bg-sky-400 rounded-full transition-all duration-500"
+                 :style="`width:${host.mem_pct}%`" style="width:{{ host.mem_pct }}%"></div>
+          </div>
+        </div>
+        <div>
+          <div class="flex justify-between text-xs text-slate-500 mb-1">
+            <span>Disk</span>
+            <span x-text="host.disk_used + 'GB / ' + host.disk_total + 'GB'">{{ host.disk_used }}GB / {{ host.disk_total }}GB</span>
+          </div>
+          <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
+            <div class="h-full bg-violet-400 rounded-full transition-all duration-500"
+                 :style="`width:${host.disk_pct}%`" style="width:{{ host.disk_pct }}%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CPU history chart -->
+    <div class="card p-5 lg:col-span-2">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-sm font-semibold text-slate-700">CPU History (live)</h2>
+        <span class="badge bg-emerald-100 text-emerald-700">Polling 3s</span>
+      </div>
+      <canvas id="cpuChart" height="100"></canvas>
+    </div>
+  </div>
+
+  <!-- Instances table + Activity Log -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+
+    <!-- Running instances -->
+    <div class="card">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-700">Instances</h2>
+        <a href="/compute" class="text-xs text-orange-500 hover:underline">View all →</a>
+      </div>
+      <div class="divide-y divide-slate-100">
+        {% for inst in instances[:8] %}
+        <a href="/compute/instances/{{ inst.id }}" class="flex items-center gap-3 px-5 py-3 hover:bg-slate-50 transition-colors">
+          <span class="status-dot {% if inst.status == 'running' %}pulse{% endif %}
+            {% if inst.status == 'running' %}bg-emerald-400
+            {% elif inst.status == 'stopped' %}bg-slate-400
+            {% elif inst.status == 'pending' %}bg-amber-400
+            {% else %}bg-red-400{% endif %}"></span>
+          <div class="flex-1 min-w-0">
+            <div class="text-sm font-medium text-slate-700 truncate">{{ inst.name }}</div>
+            <div class="text-xs text-slate-400">{{ inst.instance_type }} · {{ inst.image }}</div>
+          </div>
+          <span class="badge text-xs
+            {% if inst.status == 'running' %}bg-emerald-100 text-emerald-700
+            {% elif inst.status == 'stopped' %}bg-slate-100 text-slate-600
+            {% elif inst.status == 'pending' %}bg-amber-100 text-amber-700
+            {% else %}bg-red-100 text-red-600{% endif %}">
+            {{ inst.status }}
+          </span>
+        </a>
+        {% else %}
+        <div class="px-5 py-8 text-center text-sm text-slate-400">
+          No instances yet.
+          <a href="/compute/launch" class="text-orange-500 hover:underline ml-1">Launch one →</a>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Activity log -->
+    <div class="card">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-700">Recent Activity</h2>
+        <a href="/activity" class="text-xs text-orange-500 hover:underline">View all →</a>
+      </div>
+      <div class="divide-y divide-slate-100">
+        {% for log in logs %}
+        <div class="px-5 py-3">
+          <div class="flex items-center gap-2">
+            <span class="badge text-xs
+              {% if log.service == 'EC2' %}bg-orange-100 text-orange-700
+              {% elif log.service == 'S3' %}bg-sky-100 text-sky-700
+              {% elif log.service == 'VPC' %}bg-violet-100 text-violet-700
+              {% else %}bg-slate-100 text-slate-600{% endif %}">
+              {{ log.service }}
+            </span>
+            <span class="text-sm text-slate-600">{{ log.action }}</span>
+            {% if log.status == 'failed' %}
+            <span class="badge bg-red-100 text-red-600 text-xs ml-auto">failed</span>
+            {% endif %}
+          </div>
+          <div class="text-xs text-slate-400 mt-0.5 flex items-center justify-between">
+            <span class="font-mono">{{ log.resource_name or log.resource_id }}</span>
+            <span>{{ log.created_at.strftime('%H:%M:%S') }}</span>
+          </div>
+        </div>
+        {% else %}
+        <div class="px-5 py-8 text-center text-sm text-slate-400">No activity yet.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function dashboardApp() {
+  return {
+    host: {
+      cpu_pct: {{ host.cpu_pct }},
+      mem_pct: {{ host.mem_pct }},
+      mem_used: {{ host.mem_used }},
+      mem_total: {{ host.mem_total }},
+      disk_pct: {{ host.disk_pct }},
+      disk_used: {{ host.disk_used }},
+      disk_total: {{ host.disk_total }},
+    },
+    chart: null,
+    cpuHistory: {{ host.cpu_history | tojson }},
+
+    init() {
+      this.$nextTick(() => this.initChart());
+      setInterval(() => this.refreshMetrics(), 3000);
+    },
+
+    initChart() {
+      const existing = Chart.getChart('cpuChart');
+      if (existing) existing.destroy();
+      const ctx = document.getElementById('cpuChart').getContext('2d');
+      this.chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: Array(20).fill(''),
+          datasets: [{
+            label: 'CPU %',
+            data: this.cpuHistory,
+            borderColor: '#f97316',
+            backgroundColor: 'rgba(249,115,22,0.15)',
+            borderWidth: 2.5,
+            fill: true,
+            tension: 0.4,
+            pointRadius: 0,
+          }]
+        },
+        options: {
+          responsive: true,
+          animation: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: {
+              min: 0,
+              suggestedMax: 30,
+              grid: { color: '#f1f5f9' },
+              ticks: { color: '#94a3b8', callback: v => v+'%' }
+            },
+            x: { grid: { display: false }, ticks: { display: false } }
+          }
+        }
+      });
+    },
+
+    async refreshMetrics() {
+      try {
+        const d = await fetch('/api/host-metrics').then(r => r.json());
+        this.host = { ...this.host, ...d };
+        // Use server-side history for accuracy; fall back to client-side push
+        if (d.cpu_history && d.cpu_history.length) {
+          this.cpuHistory = d.cpu_history;
+        } else {
+          this.cpuHistory.push(d.cpu_pct);
+          if (this.cpuHistory.length > 20) this.cpuHistory.shift();
+        }
+        if (this.chart) {
+          this.chart.data.datasets[0].data = [...this.cpuHistory];
+          this.chart.update('none');
+        }
+      } catch(e) {}
+    }
+  }
+}
+</script>
+{% endblock %}

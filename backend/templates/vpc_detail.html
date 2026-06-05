@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}{{ vpc.name }}{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/networking" class="hover:text-orange-500">VPC</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ vpc.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+  <div class="flex items-center gap-3 mb-1">
+    <h1 class="text-2xl font-bold text-slate-800">{{ vpc.name }}</h1>
+    {% if vpc.is_default %}<span class="badge bg-orange-100 text-orange-700">default</span>{% endif %}
+    <span class="badge bg-emerald-100 text-emerald-700">{{ vpc.status }}</span>
+  </div>
+  <div class="text-sm font-mono text-slate-400">{{ vpc.id }} · {{ vpc.cidr_block }}</div>
+</div>
+
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+  <!-- Subnets -->
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold text-slate-700 mb-4">Subnets ({{ subnets|length }})</h2>
+    {% if subnets %}
+    <div class="space-y-2">
+      {% for sub in subnets %}
+      <div class="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+        <div>
+          <div class="text-sm font-medium text-slate-700">{{ sub.name }}</div>
+          <div class="text-xs font-mono text-slate-400">{{ sub.cidr_block }} · {{ sub.availability_zone }}</div>
+        </div>
+        <span class="badge {% if sub.is_public %}bg-sky-100 text-sky-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+          {% if sub.is_public %}Public{% else %}Private{% endif %}
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-sm text-slate-400">No subnets</p>
+    {% endif %}
+  </div>
+
+  <!-- Security Groups -->
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold text-slate-700 mb-4">Security Groups ({{ security_groups|length }})</h2>
+    {% if security_groups %}
+    <div class="space-y-2">
+      {% for sg in security_groups %}
+      <div class="p-3 bg-slate-50 rounded-lg">
+        <div class="flex items-center justify-between mb-2">
+          <div class="text-sm font-medium text-slate-700">{{ sg.name }}</div>
+          <span class="text-xs font-mono text-slate-400">{{ sg.id }}</span>
+        </div>
+        <div class="space-y-0.5">
+          {% for rule in (sg.inbound_rules or []) %}
+          <div class="text-xs font-mono text-slate-500">
+            ↓ {{ rule.protocol }}/{{ rule.port }} ← {{ rule.cidr }} — {{ rule.desc }}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-sm text-slate-400">No security groups</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Instances in this VPC -->
+<div class="card overflow-hidden">
+  <div class="px-5 py-4 border-b border-slate-100">
+    <h2 class="text-sm font-semibold text-slate-700">Instances ({{ instances|length }})</h2>
+  </div>
+  {% if instances %}
+  <table class="w-full">
+    <thead class="bg-slate-50">
+      <tr>
+        <th class="th">Name</th>
+        <th class="th">Status</th>
+        <th class="th">Type</th>
+        <th class="th">Private IP</th>
+        <th class="th">Image</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for inst in instances %}
+      <tr class="table-row">
+        <td class="td">
+          <a href="/compute/instances/{{ inst.id }}" class="text-orange-500 hover:underline">{{ inst.name }}</a>
+        </td>
+        <td class="td">
+          <span class="badge {% if inst.status=='running' %}bg-emerald-100 text-emerald-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+            {{ inst.status }}
+          </span>
+        </td>
+        <td class="td font-mono text-xs">{{ inst.instance_type }}</td>
+        <td class="td font-mono text-xs text-slate-500">{{ inst.private_ip or '—' }}</td>
+        <td class="td text-xs text-slate-500">{{ inst.image }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="py-8 text-center text-sm text-slate-400">No instances in this VPC</div>
+  {% endif %}
+</div>
+{% endblock %}

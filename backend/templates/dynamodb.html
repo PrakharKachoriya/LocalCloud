@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}DynamoDB{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">DynamoDB</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showCreate: false,
+  tName: '', tPk: '', tPkType: 'S', tSk: '', tSkType: 'S',
+  tBilling: 'PAY_PER_REQUEST', tRcu: 5, tWcu: 5,
+  hasSk: false,
+  async create() {
+    try {
+      await apiCall('POST', '/dynamodb/api/tables', {
+        name: this.tName, partition_key: this.tPk, partition_key_type: this.tPkType,
+        sort_key: this.hasSk ? this.tSk : null, sort_key_type: this.hasSk ? this.tSkType : null,
+        billing_mode: this.tBilling, read_capacity: this.tRcu, write_capacity: this.tWcu
+      });
+      showToast('Table created'); location.reload();
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async del(id, name) {
+    if (!confirm('Delete table ' + name + '? All items will be lost.')) return;
+    try { await apiCall('DELETE', '/dynamodb/api/tables/' + id); showToast('Deleted'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">DynamoDB</h1>
+      <p class="text-sm text-slate-500 mt-0.5">NoSQL key-value store — partition key + optional sort key, unlimited scale</p>
+    </div>
+    <button @click="showCreate=true" class="btn-primary">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Create Table
+    </button>
+  </div>
+
+  <!-- Concept card -->
+  <div class="card p-4 bg-amber-50 border-amber-200 flex gap-3 text-sm text-amber-800">
+    <svg class="w-5 h-5 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    <div><strong>Key concept:</strong> Unlike SQL, DynamoDB has no fixed schema. Each item can have different attributes. Query requires partition key; scan reads everything (slow). Add a sort key to enable range queries within a partition.</div>
+  </div>
+
+  <div class="card overflow-hidden">
+    {% if tables %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr><th class="th">Table Name</th><th class="th">Partition Key</th><th class="th">Sort Key</th><th class="th">Billing</th><th class="th">Items</th><th class="th">Status</th><th class="th">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for t in tables %}
+        <tr class="table-row">
+          <td class="td font-semibold"><a href="/dynamodb/{{ t.id }}" class="text-orange-600 hover:underline">{{ t.name }}</a></td>
+          <td class="td font-mono text-sm"><span class="text-slate-700">{{ t.partition_key }}</span> <span class="text-slate-400 text-xs">({{ t.partition_key_type }})</span></td>
+          <td class="td font-mono text-sm">{% if t.sort_key %}<span class="text-slate-700">{{ t.sort_key }}</span> <span class="text-slate-400 text-xs">({{ t.sort_key_type }})</span>{% else %}<span class="text-slate-400">—</span>{% endif %}</td>
+          <td class="td"><span class="badge bg-slate-100 text-slate-600 text-xs">{{ t.billing_mode.replace('_', ' ') }}</span></td>
+          <td class="td font-mono text-slate-700">{{ t.item_count }}</td>
+          <td class="td"><span class="badge bg-emerald-50 text-emerald-700 text-xs">{{ t.status }}</span></td>
+          <td class="td">
+            <div class="flex gap-2">
+              <a href="/dynamodb/{{ t.id }}" class="btn-secondary" style="padding:4px 10px;font-size:12px;">Browse</a>
+              <button @click="del('{{ t.id }}','{{ t.name }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-12 text-center text-slate-400">
+      <svg class="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4M12 12v.01M8 12v.01M16 12v.01"/></svg>
+      <p class="font-medium">No tables yet</p>
+      <p class="text-sm mt-1">Create a table with a partition key to store items</p>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Create Modal -->
+  <div x-cloak x-show="showCreate" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showCreate=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Create DynamoDB Table</h2>
+      <div class="space-y-4">
+        <div><label class="block text-sm font-medium text-slate-700 mb-1">Table Name *</label>
+          <input x-model="tName" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Users"/></div>
+        <div class="grid grid-cols-3 gap-3">
+          <div class="col-span-2"><label class="block text-sm font-medium text-slate-700 mb-1">Partition Key *</label>
+            <input x-model="tPk" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="userId"/></div>
+          <div><label class="block text-sm font-medium text-slate-700 mb-1">Type</label>
+            <select x-model="tPkType" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+              <option value="S">String (S)</option><option value="N">Number (N)</option>
+            </select></div>
+        </div>
+        <div>
+          <label class="flex items-center gap-2 text-sm font-medium text-slate-700 mb-2 cursor-pointer">
+            <input type="checkbox" x-model="hasSk" class="rounded"/> Add Sort Key
+          </label>
+          <div x-show="hasSk" class="grid grid-cols-3 gap-3">
+            <div class="col-span-2"><input x-model="tSk" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="createdAt"/></div>
+            <div><select x-model="tSkType" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+              <option value="S">String (S)</option><option value="N">Number (N)</option>
+            </select></div>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Billing Mode</label>
+          <select x-model="tBilling" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+            <option value="PAY_PER_REQUEST">On-Demand (PAY_PER_REQUEST)</option>
+            <option value="PROVISIONED">Provisioned</option>
+          </select>
+        </div>
+        <div x-show="tBilling==='PROVISIONED'" class="grid grid-cols-2 gap-3">
+          <div><label class="block text-sm font-medium text-slate-700 mb-1">Read Capacity Units</label>
+            <input x-model.number="tRcu" type="number" min="1" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"/></div>
+          <div><label class="block text-sm font-medium text-slate-700 mb-1">Write Capacity Units</label>
+            <input x-model.number="tWcu" type="number" min="1" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"/></div>
+        </div>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="create()" class="btn-primary flex-1">Create Table</button>
+        <button @click="showCreate=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

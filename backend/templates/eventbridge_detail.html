@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block title %}{{ bus.name }} — EventBridge{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/eventbridge" class="hover:text-slate-700">EventBridge</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ bus.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showRule: false, showTarget: false, showEvent: false,
+  ruleName: '', ruleType: 'schedule', schedExpr: 'rate(5 minutes)', eventPattern: '', ruleDesc: '',
+  targetRuleId: '', targetType: 'lambda', targetId: '',
+  evtSource: 'my.app', evtDetailType: 'UserAction', evtDetail: '{&quot;action&quot;: &quot;created&quot;}',
+  eventResult: null,
+  openTarget(ruleId) { this.targetRuleId = ruleId; this.showTarget = true; },
+  async addRule() {
+    try {
+      await apiCall('POST', '/eventbridge/api/buses/{{ bus.id }}/rules', {
+        name: this.ruleName, rule_type: this.ruleType,
+        schedule_expression: this.ruleType === 'schedule' ? this.schedExpr : null,
+        event_pattern: this.ruleType === 'pattern' ? this.eventPattern : null,
+        description: this.ruleDesc,
+      });
+      showToast('Rule created'); location.reload();
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async addTarget() {
+    try {
+      await apiCall('POST', '/eventbridge/api/rules/' + this.targetRuleId + '/targets',
+        {target_type: this.targetType, target_id: this.targetId});
+      showToast('Target added'); location.reload();
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async toggle(id) {
+    try { const r = await apiCall('POST', '/eventbridge/api/rules/' + id + '/toggle'); showToast('State: ' + r.state); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async delRule(id) {
+    if (!confirm('Delete rule?')) return;
+    try { await apiCall('DELETE', '/eventbridge/api/rules/' + id); showToast('Deleted'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async delTarget(id) {
+    try { await apiCall('DELETE', '/eventbridge/api/targets/' + id); showToast('Removed'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async putEvent() {
+    try {
+      const r = await apiCall('POST', '/eventbridge/api/buses/{{ bus.id }}/events',
+        {source: this.evtSource, detail_type: this.evtDetailType, detail: this.evtDetail});
+      this.eventResult = r; showToast('Event fired — matched ' + r.fired_rules + ' rule(s)');
+    } catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ bus.name }}</h1>
+      <p class="text-sm font-mono text-slate-400">ID: {{ bus.id }}</p>
+    </div>
+    <div class="flex gap-3">
+      <button @click="showEvent=true" class="btn-secondary">Put Event</button>
+      <button @click="showRule=true" class="btn-primary">+ Add Rule</button>
+    </div>
+  </div>
+
+  <!-- Rules -->
+  {% if rule_data %}
+  {% for item in rule_data %}
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div>
+          <span class="font-semibold text-slate-800">{{ item.rule.name }}</span>
+          {% if item.rule.rule_type == 'schedule' %}
+          <span class="ml-2 badge bg-purple-50 text-purple-700 text-xs">⏱ schedule</span>
+          {% else %}
+          <span class="ml-2 badge bg-blue-50 text-blue-700 text-xs">🔍 pattern</span>
+          {% endif %}
+          {% if item.rule.state == 'ENABLED' %}
+          <span class="ml-1 badge bg-emerald-50 text-emerald-700 text-xs">ENABLED</span>
+          {% else %}
+          <span class="ml-1 badge bg-slate-100 text-slate-500 text-xs">DISABLED</span>
+          {% endif %}
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button @click="toggle('{{ item.rule.id }}')" class="btn-secondary" style="padding:4px 10px;font-size:12px;">Toggle</button>
+        <button @click="openTarget('{{ item.rule.id }}')" class="btn-secondary" style="padding:4px 10px;font-size:12px;">+ Target</button>
+        <button @click="delRule('{{ item.rule.id }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Delete</button>
+      </div>
+    </div>
+    <div class="px-5 py-3 bg-slate-50 border-b border-slate-100">
+      {% if item.rule.rule_type == 'schedule' %}
+      <span class="text-sm text-slate-600">Schedule: <code class="bg-white border border-slate-200 px-2 py-0.5 rounded font-mono text-xs">{{ item.rule.schedule_expression }}</code></span>
+      {% else %}
+      <span class="text-sm text-slate-600">Pattern: <code class="bg-white border border-slate-200 px-2 py-0.5 rounded font-mono text-xs">{{ item.rule.event_pattern or '{}' }}</code></span>
+      {% endif %}
+      {% if item.rule.last_fired_at %}
+      <span class="ml-4 text-xs text-slate-400">Last fired: {{ item.rule.last_fired_at.strftime('%H:%M:%S') }}</span>
+      {% endif %}
+    </div>
+    {% if item.targets %}
+    <div class="divide-y divide-slate-100">
+      {% for t in item.targets %}
+      <div class="px-5 py-3 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          {% if t.target_type == 'lambda' %}
+          <span class="badge bg-orange-50 text-orange-700 text-xs">λ Lambda</span>
+          {% elif t.target_type == 'sqs' %}
+          <span class="badge bg-purple-50 text-purple-700 text-xs">SQS</span>
+          {% else %}
+          <span class="badge bg-pink-50 text-pink-700 text-xs">SNS</span>
+          {% endif %}
+          <span class="font-mono text-sm text-slate-600">{{ t.target_id }}</span>
+        </div>
+        <button @click="delTarget('{{ t.id }}')" class="btn-danger" style="padding:3px 8px;font-size:11px;">Remove</button>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="px-5 py-3 text-sm text-slate-400">No targets — add a Lambda function, SQS queue, or SNS topic.</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% else %}
+  <div class="card p-10 text-center text-slate-400">
+    <p class="font-medium">No rules yet</p>
+    <p class="text-sm mt-1">Add a scheduled rule (fires automatically) or an event pattern rule.</p>
+  </div>
+  {% endif %}
+
+  <!-- Add Rule Modal -->
+  <div x-cloak x-show="showRule" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showRule=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Add Rule</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Rule Name *</label>
+          <input x-model="ruleName" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="my-rule"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Type</label>
+          <div class="flex gap-4">
+            <label class="flex items-center gap-2 text-sm"><input type="radio" x-model="ruleType" value="schedule"/> Schedule</label>
+            <label class="flex items-center gap-2 text-sm"><input type="radio" x-model="ruleType" value="pattern"/> Event Pattern</label>
+          </div>
+        </div>
+        <div x-show="ruleType === 'schedule'">
+          <label class="block text-sm font-medium text-slate-700 mb-1">Schedule Expression</label>
+          <input x-model="schedExpr" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder="rate(5 minutes)"/>
+          <p class="text-xs text-slate-400 mt-1">rate(1 minute) · rate(5 minutes) · rate(1 hour) · rate(1 day)</p>
+        </div>
+        <div x-show="ruleType === 'pattern'">
+          <label class="block text-sm font-medium text-slate-700 mb-1">Event Pattern (JSON)</label>
+          <textarea x-model="eventPattern" rows="3" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder='{"source": ["my.app"], "detail-type": ["UserAction"]}'></textarea>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Description</label>
+          <input x-model="ruleDesc" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Optional"/>
+        </div>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="addRule()" class="btn-primary flex-1">Add Rule</button>
+        <button @click="showRule=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Target Modal -->
+  <div x-cloak x-show="showTarget" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showTarget=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Add Target</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Target Type</label>
+          <select x-model="targetType" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+            <option value="lambda">Lambda Function</option>
+            <option value="sqs">SQS Queue</option>
+            <option value="sns">SNS Topic</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Target ID</label>
+          <input x-model="targetId" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"
+                 :placeholder="targetType === 'lambda' ? 'fn-abc123' : targetType === 'sqs' ? 'sqs-abc123' : 'topic-abc123'"/>
+        </div>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="addTarget()" class="btn-primary flex-1">Add Target</button>
+        <button @click="showTarget=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Put Event Modal -->
+  <div x-cloak x-show="showEvent" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showEvent=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Put Event</h2>
+      <div class="space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Source</label>
+            <input x-model="evtSource" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="my.app"/>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Detail Type</label>
+            <input x-model="evtDetailType" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="UserAction"/>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Detail (JSON)</label>
+          <textarea x-model="evtDetail" rows="4" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"></textarea>
+        </div>
+        <template x-if="eventResult">
+          <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-sm text-emerald-700">
+            ✓ Event fired — matched <strong x-text="eventResult.fired_rules"></strong> rule(s)
+          </div>
+        </template>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="putEvent()" class="btn-primary flex-1">Put Event</button>
+        <button @click="showEvent=false; eventResult=null" class="btn-secondary flex-1">Close</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

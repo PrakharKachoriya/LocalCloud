@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}{{ asg.name }} — Auto Scaling{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/autoscaling" class="hover:text-slate-700">Auto Scaling Groups</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ asg.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="asgDetail()" class="space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ asg.name }}</h1>
+      <p class="text-sm text-slate-400 font-mono">{{ asg.id }}</p>
+    </div>
+    <div class="flex items-center gap-3">
+      {% if asg.status == 'active' %}
+      <span class="badge bg-emerald-100 text-emerald-700">
+        <span class="status-dot bg-emerald-500"></span>active
+      </span>
+      {% else %}
+      <span class="badge bg-slate-100 text-slate-500">{{ asg.status }}</span>
+      {% endif %}
+      <button onclick="deleteASG('{{ asg.id }}','{{ asg.name }}')" class="btn-danger">Delete</button>
+    </div>
+  </div>
+
+  <!-- Info grid -->
+  <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Capacity (Min / Max / Desired)</div>
+      <div class="font-mono font-semibold text-slate-800 text-lg">{{ asg.min_size }} / {{ asg.max_size }} / {{ asg.desired_capacity }}</div>
+    </div>
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Current Instances</div>
+      <div class="font-semibold text-slate-800 text-lg">{{ (asg.instance_ids or [])|length }}</div>
+    </div>
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Scale Out (CPU above)</div>
+      <div class="font-semibold text-red-600 text-lg">{{ asg.scale_out_cpu }}%</div>
+    </div>
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Scale In (CPU below)</div>
+      <div class="font-semibold text-emerald-600 text-lg">{{ asg.scale_in_cpu }}%</div>
+    </div>
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Cooldown</div>
+      <div class="font-semibold text-slate-800">{{ asg.cooldown_seconds }}s</div>
+    </div>
+    <div class="card p-4">
+      <div class="text-xs text-slate-500 mb-1">Instance Type / Image</div>
+      <div class="font-medium text-slate-700 text-sm">{{ asg.instance_type }}</div>
+      <div class="text-xs text-slate-400 font-mono mt-0.5">{{ asg.image }}</div>
+    </div>
+  </div>
+
+  <!-- Set Desired Capacity -->
+  <div class="card p-5">
+    <h2 class="font-semibold text-slate-800 mb-4">Set Desired Capacity</h2>
+    <div class="flex items-center gap-3">
+      <input x-model.number="desired" type="number"
+             min="{{ asg.min_size }}" max="{{ asg.max_size }}"
+             class="w-28 px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400 font-mono"/>
+      <span class="text-xs text-slate-400">(min: {{ asg.min_size }}, max: {{ asg.max_size }})</span>
+      <button @click="setDesired('{{ asg.id }}')" class="btn-primary">Update</button>
+    </div>
+  </div>
+
+  <!-- Managed Instances -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h2 class="font-semibold text-slate-800">Managed Instances</h2>
+      <span class="text-xs text-slate-400">{{ managed_instances|length }} instance(s)</span>
+    </div>
+    {% if managed_instances %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-200">
+        <tr>
+          <th class="th">Name</th>
+          <th class="th">Status</th>
+          <th class="th">Type</th>
+          <th class="th">Image</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for inst in managed_instances %}
+        <tr class="table-row">
+          <td class="td">
+            <a href="/compute/instances/{{ inst.id }}" class="text-orange-600 hover:text-orange-700 font-medium text-sm">{{ inst.name }}</a>
+            <div class="text-xs text-slate-400 font-mono mt-0.5">{{ inst.id }}</div>
+          </td>
+          <td class="td">
+            {% if inst.status == 'running' %}
+            <span class="badge bg-emerald-100 text-emerald-700"><span class="status-dot bg-emerald-500 pulse"></span>running</span>
+            {% elif inst.status == 'pending' %}
+            <span class="badge bg-amber-100 text-amber-700"><span class="status-dot bg-amber-400 pulse"></span>pending</span>
+            {% else %}
+            <span class="badge bg-slate-100 text-slate-500">{{ inst.status }}</span>
+            {% endif %}
+          </td>
+          <td class="td text-sm text-slate-600">{{ inst.instance_type }}</td>
+          <td class="td text-xs font-mono text-slate-500">{{ inst.image }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-8 text-center text-slate-400 text-sm">No managed instances yet. The ASG will launch instances on next evaluation.</div>
+    {% endif %}
+  </div>
+
+  <!-- Scaling Activities -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100">
+      <h2 class="font-semibold text-slate-800">Scaling Activities</h2>
+      <p class="text-xs text-slate-400 mt-0.5">Last 20 events</p>
+    </div>
+    {% if activities %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-200">
+        <tr>
+          <th class="th">Type</th>
+          <th class="th">Description</th>
+          <th class="th">Instance</th>
+          <th class="th">Time</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for act in activities %}
+        <tr class="table-row">
+          <td class="td">
+            {% if act.activity_type == 'ScaleOut' %}
+            <span class="badge bg-emerald-100 text-emerald-700">ScaleOut</span>
+            {% else %}
+            <span class="badge bg-amber-100 text-amber-700">ScaleIn</span>
+            {% endif %}
+          </td>
+          <td class="td text-sm text-slate-600">{{ act.description }}</td>
+          <td class="td text-xs font-mono text-slate-400">{{ act.instance_id or '—' }}</td>
+          <td class="td text-xs text-slate-400">{{ act.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-8 text-center text-slate-400 text-sm">No scaling activities recorded yet.</div>
+    {% endif %}
+  </div>
+
+  <!-- Concept card -->
+  <div class="card p-5 bg-sky-50 border-sky-200">
+    <div class="flex items-start gap-3">
+      <svg class="w-5 h-5 text-sky-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+      </svg>
+      <div class="text-sm text-sky-800">
+        <strong>Scale Out vs Scale In:</strong> Scale-out (add capacity) triggers when average CPU across all
+        managed instances exceeds the threshold — preventing performance degradation under load.
+        Scale-in (remove capacity) triggers when average CPU drops below the lower threshold — saving resources.
+        The cooldown period prevents rapid oscillation between states.
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function asgDetail() {
+  return {
+    desired: {{ asg.desired_capacity }},
+
+    async setDesired(asgId) {
+      try {
+        const d = await apiCall('PUT', `/autoscaling/api/asgs/${asgId}/desired`, { desired: this.desired });
+        showToast(`Desired capacity set to ${d.desired_capacity}`);
+        setTimeout(() => location.reload(), 800);
+      } catch(e) { showToast('Error: ' + e.message, 'error'); }
+    }
+  }
+}
+
+async function deleteASG(asgId, name) {
+  const terminate = confirm(`Delete ASG "${name}"?\n\nClick OK to terminate managed instances too, or Cancel to keep them.`);
+  try {
+    await apiCall('DELETE', `/autoscaling/api/asgs/${asgId}?terminate=${terminate}`);
+    showToast('ASG deleted');
+    setTimeout(() => window.location.href = '/autoscaling', 700);
+  } catch(e) { showToast('Error: ' + e.message, 'error'); }
+}
+</script>
+{% endblock %}

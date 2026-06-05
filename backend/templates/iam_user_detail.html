@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}{{ user.username }} — IAM{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/iam" class="hover:text-slate-700">IAM</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ user.username }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showAttach: false, showRotate: false, newKeys: null,
+  policyId: '',
+  async attachPolicy() {
+    try { await apiCall('POST', '/iam/api/attach-policy', {entity_type:'user', entity_id:'{{ user.id }}', policy_id: this.policyId}); showToast('Policy attached'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async detach(aid) {
+    if (!confirm('Detach policy?')) return;
+    try { await apiCall('DELETE', '/iam/api/attachments/' + aid); showToast('Detached'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async rotate() {
+    try { const r = await apiCall('POST', '/iam/api/users/{{ user.id }}/rotate-keys'); this.newKeys = r; this.showRotate = true; showToast('Keys rotated — save now!', 'info'); }
+    catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ user.username }}</h1>
+      <p class="text-sm text-slate-500">IAM User · {{ user.email or 'no email' }}</p>
+    </div>
+    <div class="flex gap-3">
+      <button @click="rotate()" class="btn-secondary">Rotate Keys</button>
+      <button @click="showAttach=true" class="btn-primary">Attach Policy</button>
+    </div>
+  </div>
+
+  <div class="card p-5 grid grid-cols-2 md:grid-cols-4 gap-4">
+    <div><div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Status</div>
+      <span class="badge {% if user.status == 'Active' %}bg-emerald-50 text-emerald-700{% else %}bg-slate-100 text-slate-500{% endif %}">{{ user.status }}</span></div>
+    <div><div class="text-xs text-slate-400 uppercase tracking-wide mb-1">User ID</div>
+      <div class="font-mono text-sm text-slate-700">{{ user.id }}</div></div>
+    <div><div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Access Key ID</div>
+      <div class="font-mono text-sm text-slate-700">{{ user.access_key_id }}</div></div>
+    <div><div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Created</div>
+      <div class="text-sm text-slate-700">{{ user.created_at.strftime('%Y-%m-%d') }}</div></div>
+  </div>
+
+  <!-- Attached Policies -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="font-semibold text-slate-800">Attached Policies</h3>
+      <button @click="showAttach=true" class="btn-secondary" style="padding:6px 12px;font-size:12px;">+ Attach</button>
+    </div>
+    {% if attached_policies %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100"><tr><th class="th">Policy Name</th><th class="th">Description</th><th class="th">Actions</th></tr></thead>
+      <tbody>
+        {% for item in attached_policies %}
+        <tr class="table-row">
+          <td class="td font-semibold text-slate-800">{{ item.policy.name }}</td>
+          <td class="td text-slate-500 text-sm">{{ item.policy.description or '—' }}</td>
+          <td class="td"><button @click="detach({{ item.attachment.id }})" class="btn-danger" style="padding:4px 10px;font-size:12px;">Detach</button></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-8 text-center text-slate-400 text-sm">No policies attached.</div>
+    {% endif %}
+  </div>
+
+  <!-- Groups -->
+  {% if groups %}
+  <div class="card p-5">
+    <h3 class="font-semibold text-slate-800 mb-3">Group Memberships</h3>
+    <div class="flex flex-wrap gap-2">
+      {% for g in groups %}
+      <span class="badge bg-blue-50 text-blue-700">{{ g.name }}</span>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Attach Policy Modal -->
+  <div x-cloak x-show="showAttach" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showAttach=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Attach Policy</h2>
+      <select x-model="policyId" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+        <option value="">Select policy…</option>
+        {% for p in all_policies %}
+        <option value="{{ p.id }}">{{ p.name }}</option>
+        {% endfor %}
+      </select>
+      <div class="flex gap-3 mt-4">
+        <button @click="attachPolicy()" class="btn-primary flex-1">Attach</button>
+        <button @click="showAttach=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rotate Keys Modal -->
+  <div x-cloak x-show="showRotate" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center" @click.self="showRotate=false; location.reload()">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <div class="flex items-center gap-2 mb-4">
+        <svg class="w-6 h-6 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+        <h2 class="text-lg font-bold text-slate-800">New Credentials</h2>
+      </div>
+      <p class="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4">Save these now — the secret key won't be shown again.</p>
+      <dl class="space-y-3 text-sm">
+        <div><dt class="text-xs text-slate-400 uppercase tracking-wide mb-1">Access Key ID</dt>
+          <dd class="font-mono bg-slate-100 px-3 py-2 rounded-lg" x-text="newKeys?.access_key_id"></dd></div>
+        <div><dt class="text-xs text-slate-400 uppercase tracking-wide mb-1">Secret Access Key</dt>
+          <dd class="font-mono bg-slate-100 px-3 py-2 rounded-lg break-all" x-text="newKeys?.secret_access_key"></dd></div>
+      </dl>
+      <button @click="showRotate=false; location.reload()" class="btn-primary w-full mt-5">Saved</button>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

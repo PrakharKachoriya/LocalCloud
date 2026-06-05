@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}{{ cluster.name }} — ElastiCache{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/elasticache" class="hover:text-slate-700">ElastiCache</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ cluster.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  async del() {
+    if (!confirm('Delete cluster {{ cluster.name }}?')) return;
+    try { await apiCall('DELETE', '/elasticache/api/clusters/{{ cluster.id }}'); showToast('Deleting…'); location.href='/elasticache'; }
+    catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ cluster.name }}</h1>
+      <p class="text-sm text-slate-500 mt-0.5">{{ engine_info.get('label', cluster.engine) }} cluster</p>
+    </div>
+    <button @click="del()" class="btn-danger">Delete Cluster</button>
+  </div>
+
+  <!-- Status + info -->
+  <div class="card p-5 grid grid-cols-2 md:grid-cols-4 gap-4">
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Status</div>
+      {% if cluster.status == 'available' %}
+      <span class="badge bg-emerald-50 text-emerald-700 text-sm">available</span>
+      {% elif cluster.status == 'creating' %}
+      <span class="badge bg-amber-50 text-amber-700 text-sm pulse">creating…</span>
+      {% else %}
+      <span class="badge bg-slate-100 text-slate-500 text-sm">{{ cluster.status }}</span>
+      {% endif %}
+    </div>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Engine</div>
+      <div class="text-sm font-medium text-slate-700">{{ engine_info.get('label', cluster.engine) }}</div>
+    </div>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Node Type</div>
+      <div class="font-mono text-sm text-slate-700">{{ cluster.node_type }}</div>
+    </div>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Endpoint</div>
+      <div class="font-mono text-sm text-slate-700">{{ cluster.endpoint or '—' }}</div>
+    </div>
+  </div>
+
+  <!-- Connection info -->
+  {% if cluster.status == 'available' and cluster.endpoint %}
+  <div class="card p-5">
+    <h3 class="font-semibold text-slate-800 mb-3">Connection Info</h3>
+    {% if cluster.engine == 'redis' %}
+    <div class="bg-slate-900 rounded-lg p-4 font-mono text-sm text-green-400 space-y-1">
+      <div># Connect with redis-cli</div>
+      <div>redis-cli -h localhost -p {{ cluster.host_port }}</div>
+      <div class="mt-2 text-slate-400"># Or with Python</div>
+      <div>import redis</div>
+      <div>r = redis.Redis(host='localhost', port={{ cluster.host_port }})</div>
+      <div>r.ping()  # True</div>
+    </div>
+    {% else %}
+    <div class="bg-slate-900 rounded-lg p-4 font-mono text-sm text-green-400 space-y-1">
+      <div># Connect with telnet (Memcached ASCII protocol)</div>
+      <div>telnet localhost {{ cluster.host_port }}</div>
+      <div class="mt-2 text-slate-400"># Or with Python</div>
+      <div>from pymemcache.client import base</div>
+      <div>c = base.Client(('localhost', {{ cluster.host_port }}))</div>
+      <div>c.set('key', 'value')</div>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <!-- Details -->
+  <div class="card p-5">
+    <h3 class="font-semibold text-slate-800 mb-3">Cluster Details</h3>
+    <dl class="grid grid-cols-2 gap-3 text-sm">
+      <dt class="text-slate-500">Cluster ID</dt><dd class="font-mono text-slate-700">{{ cluster.id }}</dd>
+      <dt class="text-slate-500">Container ID</dt><dd class="font-mono text-slate-700">{{ cluster.container_id or '—' }}</dd>
+      <dt class="text-slate-500">Host Port</dt><dd class="font-mono text-slate-700">{{ cluster.host_port or '—' }}</dd>
+      <dt class="text-slate-500">Nodes</dt><dd class="text-slate-700">{{ cluster.num_nodes }}</dd>
+      <dt class="text-slate-500">Created</dt><dd class="text-slate-700">{{ cluster.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</dd>
+    </dl>
+  </div>
+
+</div>
+{% endblock %}

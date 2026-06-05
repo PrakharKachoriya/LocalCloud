@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}{{ topic.name }} — SNS{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <a href="/sns" class="hover:text-slate-700">SNS Topics</a><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">{{ topic.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showSub: false, showPublish: false,
+  protocol: 'sqs', endpoint: '',
+  message: '', subject: '',
+  publishResult: null,
+  async addSub() {
+    try {
+      await apiCall('POST', '/sns/api/topics/{{ topic.id }}/subscribe', {protocol: this.protocol, endpoint: this.endpoint});
+      showToast('Subscription added'); location.reload();
+    } catch(e) { showToast(e.message, 'error'); }
+  },
+  async removeSub(id) {
+    if (!confirm('Remove subscription?')) return;
+    try { await apiCall('DELETE', '/sns/api/subscriptions/' + id); showToast('Removed'); location.reload(); }
+    catch(e) { showToast(e.message, 'error'); }
+  },
+  async publish() {
+    try {
+      const r = await apiCall('POST', '/sns/api/topics/{{ topic.id }}/publish', {message: this.message, subject: this.subject});
+      this.publishResult = r;
+      showToast('Published to ' + r.delivered + ' subscriber(s)');
+    } catch(e) { showToast(e.message, 'error'); }
+  }
+}" class="space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ topic.name }}</h1>
+      <p class="text-sm font-mono text-slate-400 mt-0.5">arn:lc:sns:local-1:000000:{{ topic.name }}</p>
+    </div>
+    <div class="flex gap-3">
+      <button @click="showSub=true" class="btn-secondary">+ Subscribe</button>
+      <button @click="showPublish=true" class="btn-primary">Publish Message</button>
+    </div>
+  </div>
+
+  <!-- Info card -->
+  <div class="card p-5 grid grid-cols-3 gap-4">
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Topic ID</div>
+      <div class="font-mono text-sm text-slate-700">{{ topic.id }}</div>
+    </div>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Display Name</div>
+      <div class="text-sm text-slate-700">{{ topic.display_name or '—' }}</div>
+    </div>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">Subscriptions</div>
+      <div class="text-sm font-semibold text-slate-700">{{ subscriptions|length }}</div>
+    </div>
+  </div>
+
+  <!-- Subscriptions -->
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="font-semibold text-slate-800">Subscriptions</h3>
+      <button @click="showSub=true" class="btn-secondary" style="padding:6px 12px;font-size:12px;">+ Add</button>
+    </div>
+    {% if subscriptions %}
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Protocol</th>
+          <th class="th">Endpoint</th>
+          <th class="th">Status</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sub in subscriptions %}
+        <tr class="table-row">
+          <td class="td">
+            {% if sub.protocol == 'sqs' %}
+            <span class="badge bg-purple-50 text-purple-700 text-xs">SQS</span>
+            {% elif sub.protocol in ('http', 'https') %}
+            <span class="badge bg-blue-50 text-blue-700 text-xs">{{ sub.protocol.upper() }}</span>
+            {% else %}
+            <span class="badge bg-slate-100 text-slate-600 text-xs">{{ sub.protocol }}</span>
+            {% endif %}
+          </td>
+          <td class="td font-mono text-xs text-slate-600">{{ sub.endpoint }}</td>
+          <td class="td"><span class="badge bg-emerald-50 text-emerald-700 text-xs">{{ sub.status }}</span></td>
+          <td class="td">
+            <button @click="removeSub('{{ sub.id }}')" class="btn-danger" style="padding:4px 10px;font-size:12px;">Remove</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-8 text-center text-slate-400 text-sm">No subscriptions yet — add SQS queues, HTTP endpoints, or email addresses.</div>
+    {% endif %}
+  </div>
+
+  <!-- Add Subscription Modal -->
+  <div x-cloak x-show="showSub" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showSub=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Add Subscription</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Protocol</label>
+          <select x-model="protocol" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+            <option value="sqs">SQS Queue</option>
+            <option value="http">HTTP</option>
+            <option value="https">HTTPS</option>
+            <option value="email">Email (simulated)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Endpoint</label>
+          <input x-model="endpoint" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                 :placeholder="protocol === 'sqs' ? 'Queue ID (e.g. sqs-abc123)' : protocol === 'email' ? 'user@example.com' : 'https://myapp.local/webhook'"/>
+        </div>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="addSub()" class="btn-primary flex-1">Subscribe</button>
+        <button @click="showSub=false" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Publish Modal -->
+  <div x-cloak x-show="showPublish" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center" @click.self="showPublish=false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" @click.stop>
+      <h2 class="text-lg font-bold text-slate-800 mb-4">Publish Message</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Subject (optional)</label>
+          <input x-model="subject" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Notification subject"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Message *</label>
+          <textarea x-model="message" rows="5" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" placeholder='{"event": "user.created", "userId": "123"}'></textarea>
+        </div>
+        <template x-if="publishResult">
+          <div class="bg-slate-50 rounded-lg p-3 text-sm">
+            <div class="font-medium text-slate-700 mb-1">Delivery Results</div>
+            <div class="text-emerald-600">✓ Delivered: <span x-text="publishResult.delivered"></span></div>
+            <div x-show="publishResult.failed > 0" class="text-red-500">✗ Failed: <span x-text="publishResult.failed"></span></div>
+          </div>
+        </template>
+      </div>
+      <div class="flex gap-3 mt-6">
+        <button @click="publish()" class="btn-primary flex-1">Publish</button>
+        <button @click="showPublish=false; publishResult=null" class="btn-secondary flex-1">Close</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

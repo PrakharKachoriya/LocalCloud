@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% block title %}EC2 Instances{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">EC2 Instances</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="computeApp()">
+
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">EC2 Instances</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Docker containers acting as virtual machines</p>
+    </div>
+    <a href="/compute/launch" class="btn-primary">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+      </svg>
+      Launch Instance
+    </a>
+  </div>
+
+  <!-- Filter bar -->
+  <div class="card mb-4 px-4 py-3 flex items-center gap-3">
+    <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+    </svg>
+    <input type="text" placeholder="Filter instances by name, type, or status..."
+           x-model="filter"
+           class="flex-1 text-sm text-slate-700 bg-transparent outline-none placeholder-slate-400"/>
+    <select x-model="statusFilter" class="text-sm text-slate-600 bg-transparent outline-none cursor-pointer">
+      <option value="">All statuses</option>
+      <option value="running">Running</option>
+      <option value="stopped">Stopped</option>
+      <option value="pending">Pending</option>
+    </select>
+  </div>
+
+  <!-- Instances table -->
+  <div class="card overflow-hidden">
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-200">
+        <tr>
+          <th class="th w-8">
+            <input type="checkbox" @change="toggleAll($event)"
+                   class="rounded border-slate-300 text-orange-500 focus:ring-orange-400"/>
+          </th>
+          <th class="th">Name / ID</th>
+          <th class="th">Status</th>
+          <th class="th">Type</th>
+          <th class="th">Image</th>
+          <th class="th">Private IP</th>
+          <th class="th">Public IP</th>
+          <th class="th">Launched</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for inst in instances %}
+        <tr class="table-row"
+            x-show="matchesFilter('{{ inst.name }}', '{{ inst.instance_type }}', '{{ inst.status }}')"
+            id="row-{{ inst.id }}">
+          <td class="td">
+            <input type="checkbox" :value="'{{ inst.id }}'" x-model="selected"
+                   class="rounded border-slate-300 text-orange-500 focus:ring-orange-400"/>
+          </td>
+          <td class="td">
+            <a href="/compute/instances/{{ inst.id }}" class="text-orange-500 hover:underline font-medium">
+              {{ inst.name }}
+            </a>
+            <div class="text-xs text-slate-400 font-mono">{{ inst.id }}</div>
+          </td>
+          <td class="td">
+            <span class="badge
+              {% if inst.status == 'running' %}bg-emerald-100 text-emerald-700
+              {% elif inst.status == 'stopped' %}bg-slate-100 text-slate-600
+              {% elif inst.status == 'pending' %}bg-amber-100 text-amber-700
+              {% elif inst.status == 'error' %}bg-red-100 text-red-600
+              {% else %}bg-slate-100 text-slate-400{% endif %}"
+              id="status-{{ inst.id }}">
+              {% if inst.status == 'running' %}<span class="status-dot pulse bg-emerald-400"></span>{% endif %}
+              {{ inst.status }}
+            </span>
+          </td>
+          <td class="td">
+            <span class="font-mono text-xs bg-slate-100 px-2 py-0.5 rounded">{{ inst.instance_type }}</span>
+          </td>
+          <td class="td">
+            <div class="text-xs text-slate-600">{{ inst.image_name or inst.image }}</div>
+            <div class="text-xs text-slate-400 font-mono">{{ inst.image }}</div>
+          </td>
+          <td class="td font-mono text-xs text-slate-500">{{ inst.private_ip or '—' }}</td>
+          <td class="td font-mono text-xs text-slate-500">{{ inst.public_ip or '—' }}</td>
+          <td class="td text-xs text-slate-500">
+            {% if inst.launched_at %}{{ inst.launched_at.strftime('%m/%d %H:%M') }}{% else %}—{% endif %}
+          </td>
+          <td class="td">
+            <div class="flex items-center gap-1">
+              {% if inst.status == 'running' %}
+              <button @click="stopInstance('{{ inst.id }}', '{{ inst.name }}')"
+                      class="text-xs px-2 py-1 bg-amber-100 text-amber-700 hover:bg-amber-200 rounded transition-colors">
+                Stop
+              </button>
+              {% elif inst.status == 'stopped' %}
+              <button @click="startInstance('{{ inst.id }}', '{{ inst.name }}')"
+                      class="text-xs px-2 py-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 rounded transition-colors">
+                Start
+              </button>
+              {% endif %}
+              <button @click="terminateInstance('{{ inst.id }}', '{{ inst.name }}')"
+                      class="text-xs px-2 py-1 bg-red-100 text-red-600 hover:bg-red-200 rounded transition-colors">
+                Terminate
+              </button>
+              <a href="/compute/instances/{{ inst.id }}"
+                 class="text-xs px-2 py-1 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded transition-colors">
+                Details
+              </a>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="9" class="px-6 py-16 text-center">
+            <div class="text-slate-400 text-sm mb-3">No instances found</div>
+            <a href="/compute/launch" class="btn-primary text-sm">Launch your first instance</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Instance types reference -->
+  <div class="mt-6 card p-5">
+    <h2 class="text-sm font-semibold text-slate-700 mb-4">Instance Types</h2>
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      {% for name, specs in instance_types.items() %}
+      <div class="bg-slate-50 rounded-lg p-3 border border-slate-100">
+        <div class="font-mono text-sm font-semibold text-slate-700">{{ name }}</div>
+        <div class="text-xs text-slate-500 mt-1">{{ specs.vcpu }} vCPU</div>
+        <div class="text-xs text-slate-500">{{ specs.memory }} RAM</div>
+        <div class="text-xs text-orange-500 font-medium mt-1">${{ '%.4f'|format(specs.price_hr) }}/hr</div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function computeApp() {
+  return {
+    filter: '',
+    statusFilter: '',
+    selected: [],
+
+    matchesFilter(name, type, status) {
+      const q = this.filter.toLowerCase();
+      const sf = this.statusFilter;
+      if (sf && status !== sf) return false;
+      if (!q) return true;
+      return name.toLowerCase().includes(q) || type.toLowerCase().includes(q) || status.includes(q);
+    },
+
+    toggleAll(e) {
+      const checkboxes = document.querySelectorAll('tbody input[type=checkbox]');
+      checkboxes.forEach(cb => cb.checked = e.target.checked);
+    },
+
+    async stopInstance(id, name) {
+      if (!confirm(`Stop instance "${name}"?`)) return;
+      try {
+        await apiCall('POST', `/compute/api/instances/${id}/stop`);
+        showToast(`Stopping ${name}...`, 'success');
+        setTimeout(() => location.reload(), 1500);
+      } catch(e) { showToast(e.message, 'error'); }
+    },
+
+    async startInstance(id, name) {
+      try {
+        await apiCall('POST', `/compute/api/instances/${id}/start`);
+        showToast(`Starting ${name}...`, 'success');
+        setTimeout(() => location.reload(), 1500);
+      } catch(e) { showToast(e.message, 'error'); }
+    },
+
+    async terminateInstance(id, name) {
+      if (!confirm(`Permanently terminate "${name}"? This cannot be undone.`)) return;
+      try {
+        await apiCall('DELETE', `/compute/api/instances/${id}`);
+        showToast(`Terminated ${name}`, 'success');
+        document.getElementById(`row-${id}`)?.remove();
+      } catch(e) { showToast(e.message, 'error'); }
+    },
+  }
+}
+</script>
+{% endblock %}

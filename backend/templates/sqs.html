@@ -1,0 +1,300 @@
+{% extends "base.html" %}
+{% block title %}SQS Queues{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">SQS Queues</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="sqsApp()" class="space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">SQS Queues</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Simple Queue Service — decouple components with visibility-timeout mechanics</p>
+    </div>
+    <button class="btn-primary" @click="showCreate=true">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+      Create Queue
+    </button>
+  </div>
+
+  <!-- Concept card -->
+  <div class="card p-4 bg-sky-50 border-sky-200 flex items-start gap-3">
+    <svg class="w-5 h-5 text-sky-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+    </svg>
+    <div class="text-sm text-sky-800">
+      <strong>Visibility timeout</strong> is the key SQS mechanic: a received message is hidden (not deleted) for N seconds. If your worker
+      crashes before it calls DeleteMessage, the message reappears automatically. LocalCloud implements the same mechanics using SQLite
+      timestamps — exactly like AWS SQS does with DynamoDB under the hood.
+    </div>
+  </div>
+
+  <!-- Queue cards grid -->
+  {% if queue_data %}
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;">
+    {% for item in queue_data %}
+    <div class="card p-5 space-y-4">
+      <!-- Queue header -->
+      <div class="flex items-start justify-between">
+        <div>
+          <a href="/sqs/{{ item.queue.id }}" class="font-semibold text-slate-800 hover:text-orange-600 text-base">{{ item.queue.name }}</a>
+          <div class="text-xs text-slate-400 font-mono mt-0.5">{{ item.queue.id }}</div>
+        </div>
+        <span class="badge bg-emerald-50 text-emerald-700 text-xs">active</span>
+      </div>
+
+      <!-- Message counts -->
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+        <div style="text-align:center;background:#f8fafc;border-radius:8px;padding:8px;">
+          <div class="text-xs text-slate-400">Visible</div>
+          <div class="font-bold text-slate-800 text-lg">{{ item.stats.visible }}</div>
+        </div>
+        <div style="text-align:center;background:#fef3c7;border-radius:8px;padding:8px;">
+          <div class="text-xs text-amber-600">In-Flight</div>
+          <div class="font-bold text-amber-700 text-lg">{{ item.stats.in_flight }}</div>
+        </div>
+        <div style="text-align:center;background:#f0fdf4;border-radius:8px;padding:8px;">
+          <div class="text-xs text-emerald-600">Total</div>
+          <div class="font-bold text-emerald-700 text-lg">{{ item.stats.total }}</div>
+        </div>
+      </div>
+
+      <!-- Settings -->
+      <div class="text-xs text-slate-500 space-y-1">
+        <div>Visibility timeout: <span class="font-medium text-slate-700">{{ item.queue.visibility_timeout }}s</span></div>
+        <div>Retention: <span class="font-medium text-slate-700">{{ (item.queue.message_retention // 3600) }}h</span></div>
+      </div>
+
+      <!-- Actions -->
+      <div class="border-t border-slate-100 pt-3 flex items-center gap-2">
+        <button class="btn-secondary text-xs py-1.5 px-3"
+                @click="openSend('{{ item.queue.id }}', '{{ item.queue.name }}')">
+          Send Message
+        </button>
+        <button class="btn-secondary text-xs py-1.5 px-3"
+                @click="receiveMsg('{{ item.queue.id }}')">
+          Receive
+        </button>
+        <button class="btn-danger text-xs py-1.5 px-3"
+                @click="purgeQueue('{{ item.queue.id }}', '{{ item.queue.name }}')">
+          Purge
+        </button>
+        <button class="text-red-400 hover:text-red-600 text-xs ml-auto"
+                @click="deleteQueue('{{ item.queue.id }}', '{{ item.queue.name }}')">
+          Delete
+        </button>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- Receive result panel -->
+  <div x-show="receivePanel" x-cloak x-transition class="card p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-semibold text-slate-800">Received Message</h3>
+      <button @click="receivePanel=false" class="text-slate-400 hover:text-slate-600">&times;</button>
+    </div>
+    <template x-if="receivedMsg">
+      <div class="space-y-3">
+        <div>
+          <span class="text-xs text-slate-400 uppercase tracking-wide">Message Body</span>
+          <pre x-text="receivedMsg.body" style="background:#f8fafc;padding:10px;border-radius:6px;font-size:13px;white-space:pre-wrap;margin-top:4px;border:1px solid #e2e8f0;"></pre>
+        </div>
+        <div class="text-xs text-slate-500 space-y-1">
+          <div>Message ID: <span class="font-mono" x-text="receivedMsg.message_id"></span></div>
+          <div>Receive count: <span class="font-mono" x-text="receivedMsg.receive_count"></span></div>
+          <div>Receipt handle: <span class="font-mono text-xs" x-text="receivedMsg.receipt_handle?.substring(0,20) + '...'"></span></div>
+        </div>
+        <button class="btn-primary text-sm"
+                @click="acknowledgeMsg(receivedMsg.receipt_handle)">
+          Delete (Acknowledge)
+        </button>
+      </div>
+    </template>
+    <div x-show="!receivedMsg" class="text-sm text-slate-400">Queue is empty — no visible messages to receive.</div>
+  </div>
+
+  {% else %}
+  <div class="card p-12 text-center">
+    <div style="font-size:3rem;margin-bottom:12px;">📬</div>
+    <div class="text-slate-500 text-sm mb-1">No queues yet.</div>
+    <div class="text-slate-400 text-xs mb-4">Create a queue to start sending and receiving messages.</div>
+    <button class="btn-primary" @click="showCreate=true">Create Queue</button>
+  </div>
+  {% endif %}
+
+  <!-- Send Message Modal -->
+  <div x-show="showSend" x-cloak
+       style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;">
+    <div class="card" style="width:100%;max-width:480px;" @click.stop>
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="font-semibold text-slate-800">Send Message</h2>
+        <div class="text-sm text-slate-500" x-text="'to: ' + sendQueueName"></div>
+        <button @click="showSend=false" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Message Body</label>
+          <textarea x-model="sendBody" rows="5" placeholder='{"event": "order_placed", "id": 123}'
+                    class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-orange-400 resize-none"></textarea>
+        </div>
+      </div>
+      <div class="p-5 border-t border-slate-100 flex gap-3 justify-end">
+        <button class="btn-secondary" @click="showSend=false">Close</button>
+        <button class="btn-primary" @click="sendMsg()">Send Message</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Queue Modal -->
+  <div x-show="showCreate" x-cloak
+       style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;">
+    <div class="card" style="width:100%;max-width:440px;" @click.stop>
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="font-semibold text-slate-800">Create Queue</h2>
+        <button @click="showCreate=false" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Queue Name</label>
+          <input x-model="createForm.name" type="text" placeholder="my-queue"
+                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-orange-400"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Visibility Timeout (seconds)</label>
+          <input x-model.number="createForm.visibility_timeout" type="number" min="1" max="43200"
+                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-orange-400"/>
+          <div class="text-xs text-slate-400 mt-1">How long a received message stays hidden. Default: 30s</div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Message Retention (seconds)</label>
+          <input x-model.number="createForm.message_retention" type="number" min="60"
+                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-orange-400"/>
+          <div class="text-xs text-slate-400 mt-1">How long messages are kept. Default: 86400s (1 day)</div>
+        </div>
+      </div>
+      <div class="p-5 border-t border-slate-100 flex gap-3 justify-end">
+        <button class="btn-secondary" @click="showCreate=false">Cancel</button>
+        <button class="btn-primary" @click="createQueue()" :disabled="creating">
+          <span x-show="!creating">Create</span>
+          <span x-show="creating">Creating...</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function sqsApp() {
+  return {
+    showCreate: false,
+    showSend: false,
+    creating: false,
+    sendQueueId: '',
+    sendQueueName: '',
+    sendBody: '',
+    receivePanel: false,
+    receivedMsg: null,
+    activeQueueId: '',
+    createForm: { name: '', visibility_timeout: 30, message_retention: 86400 },
+
+    openSend(queueId, queueName) {
+      this.sendQueueId = queueId;
+      this.sendQueueName = queueName;
+      this.sendBody = '';
+      this.showSend = true;
+    },
+
+    async sendMsg() {
+      if (!this.sendBody.trim()) { showToast('Message body is required', 'error'); return; }
+      try {
+        await apiCall('POST', `/sqs/api/queues/${this.sendQueueId}/messages`, { body: this.sendBody });
+        showToast('Message sent!');
+        this.showSend = false;
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      }
+    },
+
+    async receiveMsg(queueId) {
+      this.activeQueueId = queueId;
+      try {
+        const resp = await apiCall('POST', `/sqs/api/queues/${queueId}/receive`, { max_messages: 1 });
+        if (resp.messages && resp.messages.length > 0) {
+          this.receivedMsg = resp.messages[0];
+          this.receivePanel = true;
+        } else {
+          showToast('No visible messages in queue', 'info');
+          this.receivedMsg = null;
+          this.receivePanel = true;
+        }
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      }
+    },
+
+    async acknowledgeMsg(receiptHandle) {
+      try {
+        await apiCall('POST', '/sqs/api/messages/delete', {
+          queue_id: this.activeQueueId,
+          receipt_handle: receiptHandle
+        });
+        showToast('Message acknowledged and deleted');
+        this.receivePanel = false;
+        this.receivedMsg = null;
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      }
+    },
+
+    async purgeQueue(queueId, queueName) {
+      if (!confirm(`Purge all messages from "${queueName}"?`)) return;
+      try {
+        await apiCall('DELETE', `/sqs/api/queues/${queueId}/messages`);
+        showToast('Queue purged');
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      }
+    },
+
+    async deleteQueue(queueId, queueName) {
+      if (!confirm(`Delete queue "${queueName}" and all its messages?`)) return;
+      try {
+        await apiCall('DELETE', `/sqs/api/queues/${queueId}`);
+        showToast('Queue deleted');
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      }
+    },
+
+    async createQueue() {
+      if (!this.createForm.name.trim()) { showToast('Queue name is required', 'error'); return; }
+      this.creating = true;
+      try {
+        await apiCall('POST', '/sqs/api/queues', this.createForm);
+        showToast('Queue created!');
+        this.showCreate = false;
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      } finally {
+        this.creating = false;
+      }
+    },
+  };
+}
+</script>
+{% endblock %}

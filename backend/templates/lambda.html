@@ -1,0 +1,348 @@
+{% extends "base.html" %}
+{% block title %}Lambda Functions{% endblock %}
+{% block breadcrumb %}
+  <span>LocalCloud</span><span class="mx-1">/</span>
+  <span class="font-medium text-slate-700">Lambda</span>
+{% endblock %}
+
+{% block content %}
+<div x-data="lambdaApp()" class="space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">Lambda Functions</h1>
+      <p class="text-sm text-slate-500 mt-0.5">Serverless code execution — each invocation runs in a fresh Docker container</p>
+    </div>
+    <button class="btn-primary" @click="showCreate=true">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+      Create Function
+    </button>
+  </div>
+
+  <!-- Concept card -->
+  <div class="card p-4 bg-sky-50 border-sky-200 flex items-start gap-3">
+    <svg class="w-5 h-5 text-sky-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+    </svg>
+    <div class="text-sm text-sky-800">
+      <strong>How it works:</strong> AWS Lambda runs code in managed micro-VMs (Firecracker). LocalCloud runs each invocation as a fresh
+      <code class="bg-sky-100 px-1 rounded font-mono text-xs">docker run --rm</code> — same idea: ephemeral, isolated, billed per execution.
+      Cold start = container spin-up time (~1-3s here vs ~100ms in AWS warm Lambda).
+    </div>
+  </div>
+
+  <!-- Functions table -->
+  {% if functions %}
+  <div class="card overflow-hidden">
+    <table class="w-full">
+      <thead class="bg-slate-50 border-b border-slate-100">
+        <tr>
+          <th class="th">Name</th>
+          <th class="th">Runtime</th>
+          <th class="th">Invocations</th>
+          <th class="th">Timeout</th>
+          <th class="th">Memory</th>
+          <th class="th">Status</th>
+          <th class="th">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for fn in functions %}
+        <tr class="table-row">
+          <td class="td">
+            <a href="/lambda/{{ fn.id }}" class="font-semibold text-slate-800 hover:text-orange-600">{{ fn.name }}</a>
+            {% if fn.description %}
+            <div class="text-xs text-slate-400 mt-0.5">{{ fn.description }}</div>
+            {% endif %}
+          </td>
+          <td class="td">
+            <span class="badge bg-slate-100 text-slate-600 font-mono text-xs">
+              {% if fn.runtime == 'python3.11' or fn.runtime == 'python3.9' %}🐍{% elif fn.runtime == 'nodejs18' %}💚{% else %}🖥️{% endif %}
+              {{ fn.runtime }}
+            </span>
+          </td>
+          <td class="td font-mono text-slate-600">{{ fn.invocation_count }}</td>
+          <td class="td text-slate-500">{{ fn.timeout }}s</td>
+          <td class="td text-slate-500">{{ fn.memory_mb }} MB</td>
+          <td class="td">
+            {% if fn.status == 'active' %}
+            <span class="badge bg-emerald-50 text-emerald-700">active</span>
+            {% else %}
+            <span class="badge bg-slate-100 text-slate-500">{{ fn.status }}</span>
+            {% endif %}
+          </td>
+          <td class="td">
+            <div class="flex items-center gap-2">
+              <button class="btn-secondary text-xs py-1.5 px-3"
+                      @click="quickInvoke('{{ fn.id }}', '{{ fn.name }}')">
+                ▶ Invoke
+              </button>
+              <a href="/lambda/{{ fn.id }}" class="btn-secondary text-xs py-1.5 px-3">Edit</a>
+              <button class="btn-danger text-xs py-1.5 px-3"
+                      @click="deleteFunction('{{ fn.id }}', '{{ fn.name }}')">
+                Delete
+              </button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="card p-12 text-center">
+    <div style="font-size:3rem;margin-bottom:12px;">⚡</div>
+    <div class="text-slate-500 text-sm mb-1">No Lambda functions yet.</div>
+    <div class="text-slate-400 text-xs mb-4">Create your first function to get started.</div>
+    <button class="btn-primary" @click="showCreate=true">Create Function</button>
+  </div>
+  {% endif %}
+
+  <!-- Quick invoke result panel -->
+  <div x-show="invokeResult" x-cloak x-transition class="card p-4">
+    <div class="flex items-center justify-between mb-2">
+      <span class="font-semibold text-slate-700" x-text="'Invocation: ' + invokeFnName"></span>
+      <div class="flex items-center gap-2">
+        <span x-show="invokeRunning" class="text-xs text-sky-600 pulse">Running...</span>
+        <span x-show="!invokeRunning && invokeStatus === 'success'" class="badge bg-emerald-50 text-emerald-700 text-xs">success</span>
+        <span x-show="!invokeRunning && invokeStatus === 'error'" class="badge bg-red-50 text-red-700 text-xs">error</span>
+        <span x-show="!invokeRunning && invokeStatus === 'timeout'" class="badge bg-yellow-50 text-yellow-700 text-xs">timeout</span>
+        <button @click="invokeResult=false" class="text-slate-400 hover:text-slate-600 text-lg leading-none">&times;</button>
+      </div>
+    </div>
+    <div x-show="invokeDuration" class="text-xs text-slate-400 mb-2" x-text="'Duration: ' + invokeDuration + 'ms'"></div>
+    <pre x-show="invokeLogs" x-text="invokeLogs"
+         style="background:#1e293b;color:#e2e8f0;padding:12px;border-radius:8px;font-size:12px;white-space:pre-wrap;max-height:200px;overflow-y:auto;"></pre>
+  </div>
+
+  <!-- Create Function Modal -->
+  <div x-show="showCreate" x-cloak @click.self="showCreate=false"
+       style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;">
+    <div class="card" style="width:100%;max-width:680px;max-height:90vh;overflow-y:auto;" @click.stop>
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="font-semibold text-slate-800 text-lg">Create Lambda Function</h2>
+        <button @click="showCreate=false" class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <!-- Name -->
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Function Name</label>
+          <input x-model="form.name" type="text" placeholder="my-function"
+                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-orange-400"/>
+        </div>
+
+        <!-- Runtime radio cards -->
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-2">Runtime</label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            {% for rt_key, rt in runtimes.items() %}
+            <label style="cursor:pointer;">
+              <input type="radio" x-model="form.runtime" value="{{ rt_key }}" style="display:none;"
+                     @change="setDefaultCode('{{ rt_key }}')"/>
+              <div :class="form.runtime === '{{ rt_key }}' ? 'border-orange-400 bg-orange-50' : 'border-slate-200'"
+                   style="border:2px solid;border-radius:10px;padding:10px 12px;transition:all 0.15s;display:flex;align-items:center;gap:8px;">
+                <span style="font-size:18px;">{{ rt.icon }}</span>
+                <span class="text-sm font-medium text-slate-700">{{ rt.label }}</span>
+              </div>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- Code editor -->
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Code</label>
+          <textarea x-model="form.code" rows="8"
+                    style="width:100%;background:#1e293b;color:#e2e8f0;font-family:monospace;font-size:13px;padding:12px;border-radius:8px;border:1px solid #334155;resize:vertical;outline:none;box-sizing:border-box;"
+                    placeholder="# Your function code here..."></textarea>
+        </div>
+
+        <!-- Timeout + Memory row -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Timeout (seconds)</label>
+            <input x-model.number="form.timeout" type="number" min="1" max="300"
+                   class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-orange-400"/>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Memory (MB)</label>
+            <select x-model.number="form.memory_mb"
+                    class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-orange-400">
+              <option value="128">128 MB</option>
+              <option value="256">256 MB</option>
+              <option value="512">512 MB</option>
+              <option value="1024">1024 MB</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Description -->
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Description (optional)</label>
+          <input x-model="form.description" type="text" placeholder="What does this function do?"
+                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-orange-400"/>
+        </div>
+
+        <!-- Environment Variables -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label class="block text-sm font-medium text-slate-700">Environment Variables</label>
+            <button type="button" class="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                    @click="addEnvVar()">+ Add Variable</button>
+          </div>
+          <template x-for="(ev, idx) in form.env_vars" :key="idx">
+            <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center;">
+              <input x-model="ev.key" type="text" placeholder="KEY"
+                     style="flex:1;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;font-size:13px;font-family:monospace;outline:none;"/>
+              <span class="text-slate-400">=</span>
+              <input x-model="ev.value" type="text" placeholder="VALUE"
+                     style="flex:2;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;font-size:13px;font-family:monospace;outline:none;"/>
+              <button type="button" @click="form.env_vars.splice(idx, 1)"
+                      class="text-red-400 hover:text-red-600 text-lg leading-none px-1">&times;</button>
+            </div>
+          </template>
+        </div>
+      </div>
+      <div class="p-5 border-t border-slate-100 flex gap-3 justify-end">
+        <button class="btn-secondary" @click="showCreate=false">Cancel</button>
+        <button class="btn-primary" @click="createFunction()" :disabled="creating">
+          <span x-show="!creating">Create Function</span>
+          <span x-show="creating">Creating...</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const DEFAULT_CODES = {
+  python3_11: 'print("Hello from Lambda!")\nprint("This is serverless!")',
+  python3_9:  'print("Hello from Lambda!")\nprint("This is serverless!")',
+  nodejs18:   'console.log("Hello from Lambda!");\nconsole.log("This is serverless!");',
+  bash:       'echo "Hello from Lambda!"\necho "This is serverless!"',
+};
+
+function lambdaApp() {
+  return {
+    showCreate: false,
+    creating: false,
+    form: {
+      name: '',
+      runtime: 'python3.11',
+      code: DEFAULT_CODES.python3_11,
+      description: '',
+      timeout: 30,
+      memory_mb: 128,
+      env_vars: [],
+    },
+
+    // Quick invoke state
+    invokeResult: false,
+    invokeRunning: false,
+    invokeFnName: '',
+    invokeStatus: '',
+    invokeLogs: '',
+    invokeDuration: 0,
+    _pollTimer: null,
+
+    setDefaultCode(rt) {
+      const key = rt.replace('.', '_').replace('.', '_');
+      this.form.code = DEFAULT_CODES[key] || '';
+    },
+
+    addEnvVar() {
+      this.form.env_vars.push({ key: '', value: '' });
+    },
+
+    async createFunction() {
+      if (!this.form.name.trim()) { showToast('Function name is required', 'error'); return; }
+      if (!this.form.code.trim()) { showToast('Code is required', 'error'); return; }
+      this.creating = true;
+      try {
+        const env_vars = {};
+        for (const ev of this.form.env_vars) {
+          if (ev.key.trim()) env_vars[ev.key.trim()] = ev.value;
+        }
+        await apiCall('POST', '/lambda/api/functions', {
+          name: this.form.name,
+          runtime: this.form.runtime,
+          code: this.form.code,
+          description: this.form.description,
+          timeout: this.form.timeout,
+          memory_mb: this.form.memory_mb,
+          env_vars,
+        });
+        showToast('Function created!');
+        this.showCreate = false;
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      } finally {
+        this.creating = false;
+      }
+    },
+
+    async quickInvoke(fnId, fnName) {
+      this.invokeFnName = fnName;
+      this.invokeRunning = true;
+      this.invokeResult = true;
+      this.invokeLogs = '';
+      this.invokeDuration = 0;
+      this.invokeStatus = 'running';
+      try {
+        const resp = await apiCall('POST', `/lambda/api/functions/${fnId}/invoke`, {});
+        const invId = resp.invocation_id;
+        this._pollInvocation(invId);
+      } catch(e) {
+        this.invokeRunning = false;
+        this.invokeStatus = 'error';
+        this.invokeLogs = e.message;
+      }
+    },
+
+    _pollInvocation(invId) {
+      clearTimeout(this._pollTimer);
+      this._pollTimer = setTimeout(async () => {
+        try {
+          const inv = await apiCall('GET', `/lambda/api/invocations/${invId}`);
+          if (inv.status === 'running') {
+            this._pollInvocation(invId);
+          } else {
+            this.invokeRunning = false;
+            this.invokeStatus = inv.status;
+            this.invokeLogs = inv.logs || '(no output)';
+            this.invokeDuration = inv.duration_ms;
+            if (inv.status === 'success') {
+              showToast(`${this.invokeFnName} completed in ${inv.duration_ms}ms`);
+            } else {
+              showToast(`${this.invokeFnName} ${inv.status}`, 'error');
+            }
+          }
+        } catch(e) {
+          this.invokeRunning = false;
+          this.invokeStatus = 'error';
+          this.invokeLogs = e.message;
+        }
+      }, 800);
+    },
+
+    async deleteFunction(fnId, fnName) {
+      if (!confirm(`Delete function "${fnName}"? This cannot be undone.`)) return;
+      try {
+        await apiCall('DELETE', `/lambda/api/functions/${fnId}`);
+        showToast('Function deleted');
+        window.location.reload();
+      } catch(e) {
+        showToast(e.message, 'error');
+      }
+    },
+  };
+}
+</script>
+{% endblock %}
